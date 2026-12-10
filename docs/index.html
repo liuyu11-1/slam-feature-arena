@@ -355,35 +355,44 @@
     populateSelectors();
 
     function extractLocal(gray, extName, maxKpts) {
-      const kpts = new cv.KeyPointVector();
+      const pts = [];
       const desc = new cv.Mat();
+      if (extName === "GFTT (Shi-Tomasi)") {
+        const corners = new cv.Mat();
+        cv.goodFeaturesToTrack(gray, corners, maxKpts, 0.01, 10);
+        for (let i = 0; i < corners.rows; i++) {
+          pts.push({ x: corners.floatAt(i, 0), y: corners.floatAt(i, 1) });
+        }
+        corners.delete();
+        return { pts, desc };
+      }
+
+      const kpts = new cv.KeyPointVector();
+      const emptyMask = new cv.Mat();
       if (extName === "ORB") {
         const det = new cv.ORB(maxKpts);
-        det.detectAndCompute(gray, new cv.Mat(), kpts, desc);
+        det.detectAndCompute(gray, emptyMask, kpts, desc);
         det.delete();
       } else if (extName === "AKAZE") {
         const det = new cv.AKAZE();
-        det.detectAndCompute(gray, new cv.Mat(), kpts, desc);
+        det.detectAndCompute(gray, emptyMask, kpts, desc);
         det.delete();
       } else if (extName === "BRISK") {
         const det = new cv.BRISK();
-        det.detectAndCompute(gray, new cv.Mat(), kpts, desc);
+        det.detectAndCompute(gray, emptyMask, kpts, desc);
         det.delete();
       } else if (extName === "FAST") {
         const det = new cv.FastFeatureDetector(20, true);
         det.detect(gray, kpts);
         det.delete();
-      } else if (extName === "GFTT (Shi-Tomasi)") {
-        const corners = new cv.Mat();
-        cv.goodFeaturesToTrack(gray, corners, maxKpts, 0.01, 10);
-        for (let i = 0; i < corners.rows; i++) {
-          const x = corners.floatAt(i, 0);
-          const y = corners.floatAt(i, 1);
-          kpts.push_back(new cv.KeyPoint(x, y, 5, -1, 1, 0, -1));
-        }
-        corners.delete();
       }
-      return { kpts, desc };
+      for (let i = 0; i < kpts.size(); i++) {
+        const p = kpts.get(i).pt;
+        pts.push({ x: p.x, y: p.y });
+      }
+      kpts.delete();
+      emptyMask.delete();
+      return { pts, desc };
     }
 
     function renderMetrics(items) {
@@ -440,7 +449,7 @@
       // Single-image mode
       if (!img2El.src) {
         const t0 = performance.now();
-        const { kpts, desc } = extractLocal(gray1, extName, maxKpts);
+        const { pts, desc } = extractLocal(gray1, extName, maxKpts);
         const tExt = performance.now() - t0;
 
         canvas.width = src1.cols;
@@ -448,8 +457,8 @@
         cv.imshow(canvas, src1);
         const ctx = canvas.getContext("2d");
         const rSingle = Math.max(2, Math.min(6, Math.round(Math.max(src1.cols, src1.rows) / 280)));
-        for (let i = 0; i < kpts.size(); i++) {
-          const pt = kpts.get(i).pt;
+        for (let i = 0; i < pts.length; i++) {
+          const pt = pts[i];
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, rSingle, 0, Math.PI * 2);
           ctx.fillStyle = "#00e5ff";
@@ -458,11 +467,11 @@
         renderMetrics([
           ["运行模式", "本地浏览器 (WASM)"],
           ["提取算法", extName],
-          ["提取特征数", kpts.size()],
+          ["提取特征数", pts.length],
           ["特征提取耗时", `${tExt.toFixed(2)} ms`],
           ["总耗时", `${tExt.toFixed(2)} ms`]
         ]);
-        kpts.delete(); desc.delete(); src1.delete(); gray1.delete();
+        desc.delete(); src1.delete(); gray1.delete();
         return;
       }
 
@@ -482,12 +491,12 @@
       let tMatch = 0;
       if (matName.startsWith("LK")) {
         const tMStart = performance.now();
-        const n1 = f1.kpts.size();
+        const n1 = f1.pts.length;
         if (n1 > 0) {
           const p0 = new cv.Mat(n1, 1, cv.CV_32FC2);
           for (let i = 0; i < n1; i++) {
-            p0.floatPtr(i, 0)[0] = f1.kpts.get(i).pt.x;
-            p0.floatPtr(i, 0)[1] = f1.kpts.get(i).pt.y;
+            p0.floatPtr(i, 0)[0] = f1.pts[i].x;
+            p0.floatPtr(i, 0)[1] = f1.pts[i].y;
           }
           const p1 = new cv.Mat();
           const st = new cv.Mat();
@@ -498,7 +507,7 @@
               const x2 = p1.floatPtr(i, 0)[0];
               const y2 = p1.floatPtr(i, 0)[1];
               if (x2 >= 0 && x2 < src2.cols && y2 >= 0 && y2 < src2.rows) {
-                matchedPairs.push({ x1: f1.kpts.get(i).pt.x, y1: f1.kpts.get(i).pt.y, x2, y2, i1: i, i2: -1 });
+                matchedPairs.push({ x1: f1.pts[i].x, y1: f1.pts[i].y, x2, y2, i1: i, i2: -1 });
               }
             }
           }
@@ -520,8 +529,8 @@
             if (pair.size() === 2) {
               const m = pair.get(0), n = pair.get(1);
               if (m.distance < 0.75 * n.distance) {
-                const pt1 = f1.kpts.get(m.queryIdx).pt;
-                const pt2 = f2.kpts.get(m.trainIdx).pt;
+                const pt1 = f1.pts[m.queryIdx];
+                const pt2 = f2.pts[m.trainIdx];
                 matchedPairs.push({ x1: pt1.x, y1: pt1.y, x2: pt2.x, y2: pt2.y, i1: m.queryIdx, i2: m.trainIdx });
               }
             }
@@ -601,16 +610,16 @@
 
       if (showUnmatched) {
         ctx.fillStyle = "#ef5350";
-        for (let i = 0; i < f1.kpts.size(); i++) {
+        for (let i = 0; i < f1.pts.length; i++) {
           if (!matched1.has(i)) {
-            const pt = f1.kpts.get(i).pt;
+            const pt = f1.pts[i];
             ctx.beginPath(); ctx.arc(pt.x, pt.y, rUnmatched, 0, Math.PI * 2); ctx.fill();
           }
         }
         if (f2) {
-          for (let i = 0; i < f2.kpts.size(); i++) {
+          for (let i = 0; i < f2.pts.length; i++) {
             if (!matched2.has(i)) {
-              const pt = f2.kpts.get(i).pt;
+              const pt = f2.pts[i];
               ctx.beginPath(); ctx.arc(pt.x + offsetX2, pt.y, rUnmatched, 0, Math.PI * 2); ctx.fill();
             }
           }
@@ -653,7 +662,7 @@
       const metricItems = [
         ["运行模式", "本地浏览器 (WASM)"],
         ["算法组合", `${extName} + ${matName}`],
-        ["提取特征数 (图1 / 图2)", `${f1.kpts.size()} / ${f2 ? f2.kpts.size() : matchedPairs.length}`],
+        ["提取特征数 (图1 / 图2)", `${f1.pts.length} / ${f2 ? f2.pts.length : matchedPairs.length}`],
         [
           useRansac ? "匹配成功 (RANSAC 内点 / 原始)" : "匹配成功特征数",
           useRansac ? `${inlierCount} / ${matchedPairs.length}` : matchedPairs.length
@@ -667,8 +676,8 @@
       metricItems.push(["总耗时", `${(tExtTotal + tMatch + tRansac).toFixed(2)} ms`]);
       renderMetrics(metricItems);
 
-      f1.kpts.delete(); f1.desc.delete();
-      if (f2) { f2.kpts.delete(); f2.desc.delete(); }
+      f1.desc.delete();
+      if (f2) { f2.desc.delete(); }
       src1.delete(); gray1.delete(); src2.delete(); gray2.delete();
     }
   </script>
