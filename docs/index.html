@@ -241,11 +241,12 @@
     let runMode = "local";
     let cvReady = false;
 
-    const LOCAL_EXTRACTORS = ["ORB", "AKAZE", "BRISK", "GFTT (Shi-Tomasi)", "FAST"];
+    const LOCAL_EXTRACTORS = ["ORB", "AKAZE", "BRISK", "SIFT", "GFTT (Shi-Tomasi)", "FAST"];
     const LOCAL_MATCHERS = {
-      "ORB": ["BF-Hamming (Ratio Test)", "LK Optical Flow (KLT)"],
-      "AKAZE": ["BF-Hamming (Ratio Test)", "LK Optical Flow (KLT)"],
-      "BRISK": ["BF-Hamming (Ratio Test)", "LK Optical Flow (KLT)"],
+      "ORB": ["BF-Hamming (Ratio Test)", "BF-Hamming (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
+      "AKAZE": ["BF-Hamming (Ratio Test)", "BF-Hamming (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
+      "BRISK": ["BF-Hamming (Ratio Test)", "BF-Hamming (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
+      "SIFT": ["BF-L2 (Ratio Test)", "BF-L2 (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
       "GFTT (Shi-Tomasi)": ["LK Optical Flow (KLT)"],
       "FAST": ["LK Optical Flow (KLT)"]
     };
@@ -379,6 +380,14 @@
         det.delete();
       } else if (extName === "BRISK") {
         const det = new cv.BRISK();
+        det.detectAndCompute(gray, emptyMask, kpts, desc);
+        det.delete();
+      } else if (extName === "SIFT") {
+        if (typeof cv.SIFT !== "function") {
+          kpts.delete(); emptyMask.delete(); desc.delete();
+          throw new Error("当前浏览器 OpenCV.js 未编译 SIFT 模块，请切换到顶部【☁️ 云端 / Python 后端跑】运行 SIFT + FLANN / BF-L2 / LightGlue！");
+        }
+        const det = new cv.SIFT(maxKpts);
         det.detectAndCompute(gray, emptyMask, kpts, desc);
         det.delete();
       } else if (extName === "FAST") {
@@ -521,21 +530,38 @@
 
         const tMStart = performance.now();
         if (f1.desc.rows >= 2 && f2.desc.rows >= 2) {
-          const bf = new cv.BFMatcher(cv.NORM_HAMMING, false);
-          const knn = new cv.DMatchVectorVector();
-          bf.knnMatch(f1.desc, f2.desc, knn, 2);
-          for (let i = 0; i < knn.size(); i++) {
-            const pair = knn.get(i);
-            if (pair.size() === 2) {
-              const m = pair.get(0), n = pair.get(1);
-              if (m.distance < 0.75 * n.distance) {
-                const pt1 = f1.pts[m.queryIdx];
-                const pt2 = f2.pts[m.trainIdx];
-                matchedPairs.push({ x1: pt1.x, y1: pt1.y, x2: pt2.x, y2: pt2.y, i1: m.queryIdx, i2: m.trainIdx });
+          const isL2 = matName.startsWith("BF-L2");
+          const normType = isL2 ? cv.NORM_L2 : cv.NORM_HAMMING;
+          const isCrossCheck = matName.includes("CrossCheck");
+          if (isCrossCheck) {
+            const bf = new cv.BFMatcher(normType, true);
+            const matches = new cv.DMatchVector();
+            bf.match(f1.desc, f2.desc, matches);
+            for (let i = 0; i < matches.size(); i++) {
+              const m = matches.get(i);
+              const pt1 = f1.pts[m.queryIdx];
+              const pt2 = f2.pts[m.trainIdx];
+              matchedPairs.push({ x1: pt1.x, y1: pt1.y, x2: pt2.x, y2: pt2.y, i1: m.queryIdx, i2: m.trainIdx });
+            }
+            bf.delete(); matches.delete();
+          } else {
+            const bf = new cv.BFMatcher(normType, false);
+            const knn = new cv.DMatchVectorVector();
+            bf.knnMatch(f1.desc, f2.desc, knn, 2);
+            const ratio = isL2 ? 0.80 : 0.75;
+            for (let i = 0; i < knn.size(); i++) {
+              const pair = knn.get(i);
+              if (pair.size() === 2) {
+                const m = pair.get(0), n = pair.get(1);
+                if (m.distance < ratio * n.distance) {
+                  const pt1 = f1.pts[m.queryIdx];
+                  const pt2 = f2.pts[m.trainIdx];
+                  matchedPairs.push({ x1: pt1.x, y1: pt1.y, x2: pt2.x, y2: pt2.y, i1: m.queryIdx, i2: m.trainIdx });
+                }
               }
             }
+            bf.delete(); knn.delete();
           }
-          bf.delete(); knn.delete();
         }
         tMatch = performance.now() - tMStart;
       }

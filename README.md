@@ -42,6 +42,22 @@
 | 深度学习 | **LightGlue** | SuperPoint / ALIKED / DISK / SIFT |
 | 端到端匹配 | **LoFTR (End-to-End)** | 无检测器 Transformer 半稠密匹配 |
 
+### 🔗 常见特征提取 × 特征匹配经典搭配对照表
+
+| 特征提取算法 | 推荐搭配的特征匹配算法 | 典型系统 / 适用场景 |
+| :--- | :--- | :--- |
+| **ORB** | `BF-Hamming (Ratio Test / CrossCheck)`、`FLANN (LSH)`、`LK 光流` | ORB-SLAM3 / 实时 V-SLAM |
+| **SIFT** | `FLANN (KD-Tree)`、`BF-L2 (Ratio Test)`、`LightGlue` | 通用 CV / SfM 三维重建（云端版支持） |
+| **AKAZE** | `BF-Hamming (CrossCheck / Ratio Test)`、`FLANN (LSH)` | 边缘保持较好的传统图像匹配 |
+| **BRISK** | `BF-Hamming (Ratio Test / CrossCheck)`、`FLANN (LSH)` | OKVIS / OKVIS2 视觉惯性 SLAM |
+| **GFTT (Shi-Tomasi)** | `LK Optical Flow (KLT)` | VINS-Mono / OpenVINS / Kimera-VIO |
+| **FAST** | `LK Optical Flow (KLT)` | Basalt / OpenVINS 高帧率光流追踪 |
+| **LSD (Line)** | `Line-Band Matcher` | PL-SLAM / 室内走廊等弱纹理结构（云端版支持） |
+| **SuperPoint** | `LightGlue`、`BF-L2 / MNN`、`FLANN (KD-Tree)` | AirSLAM / LF²SLAM / 剧烈光照与弱纹理（云端版支持） |
+| **ALIKED / DISK** | `LightGlue`、`BF-L2 / MNN`、`FLANN (KD-Tree)` | 大视角变化 / 高精度深度学习匹配（云端版支持） |
+| **XFeat** | `BF-L2 / MNN`、`FLANN (KD-Tree)` | CVPR 2024 端侧极速轻量级深度特征（云端版支持） |
+| **无检测器（端到端）** | `LoFTR (End-to-End)` | 极弱纹理 / 重复纹理 / 大基线（云端版支持） |
+
 ---
 
 ## 🚀 本地一键运行
