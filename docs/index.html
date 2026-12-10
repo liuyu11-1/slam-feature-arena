@@ -466,16 +466,18 @@
         tMatch = performance.now() - tMStart;
       }
 
-      // Draw side-by-side visualization
+      // Draw side-by-side visualization with a clear gap between images
+      const gap = Math.max(24, Math.round(Math.max(src1.cols, src2.cols) * 0.05));
+      const offsetX2 = src1.cols + gap;
       const H = Math.max(src1.rows, src2.rows);
-      const W = src1.cols + src2.cols;
+      const W = src1.cols + gap + src2.cols;
       canvas.width = W;
       canvas.height = H;
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#0b1220";
       ctx.fillRect(0, 0, W, H);
       ctx.drawImage(img1El, 0, 0, src1.cols, src1.rows);
-      ctx.drawImage(img2El, src1.cols, 0, src2.cols, src2.rows);
+      ctx.drawImage(img2El, offsetX2, 0, src2.cols, src2.rows);
 
       const matched1 = new Set(matchedPairs.map(p => p.i1));
       const matched2 = new Set(matchedPairs.map(p => p.i2));
@@ -496,7 +498,7 @@
           for (let i = 0; i < f2.kpts.size(); i++) {
             if (!matched2.has(i)) {
               const pt = f2.kpts.get(i).pt;
-              ctx.beginPath(); ctx.arc(pt.x + src1.cols, pt.y, rUnmatched, 0, Math.PI * 2); ctx.fill();
+              ctx.beginPath(); ctx.arc(pt.x + offsetX2, pt.y, rUnmatched, 0, Math.PI * 2); ctx.fill();
             }
           }
         }
@@ -508,12 +510,12 @@
           ctx.lineWidth = lw;
           ctx.beginPath();
           ctx.moveTo(p.x1, p.y1);
-          ctx.lineTo(p.x2 + src1.cols, p.y2);
+          ctx.lineTo(p.x2 + offsetX2, p.y2);
           ctx.stroke();
         }
         ctx.fillStyle = "#00e676";
         ctx.beginPath(); ctx.arc(p.x1, p.y1, rMatched, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(p.x2 + src1.cols, p.y2, rMatched, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x2 + offsetX2, p.y2, rMatched, 0, Math.PI * 2); ctx.fill();
       }
 
       const tExtTotal = tE1 + tE2;

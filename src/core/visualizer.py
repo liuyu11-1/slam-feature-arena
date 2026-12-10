@@ -80,12 +80,14 @@ def draw_matches(
     """Side-by-side visualization distinguishing matched (green) vs unmatched (red) features."""
     h1, w1 = img1_rgb.shape[:2]
     h2, w2 = img2_rgb.shape[:2]
+    gap = max(24, int(round(max(w1, w2) * 0.05)))
+    offset_x2 = w1 + gap
     H = max(h1, h2)
-    W = w1 + w2
+    W = w1 + gap + w2
 
-    canvas = np.zeros((H, W, 3), dtype=np.uint8)
+    canvas = np.full((H, W, 3), (15, 23, 42), dtype=np.uint8)
     canvas[:h1, :w1] = img1_rgb
-    canvas[:h2, w1 : w1 + w2] = img2_rgb
+    canvas[:h2, offset_x2 : offset_x2 + w2] = img2_rgb
 
     # Handle line feature matching visualization
     if match_res.matched_lines1 is not None and len(match_res.matched_lines1) > 0:
@@ -101,16 +103,16 @@ def draw_matches(
             for idx, l in enumerate(feat2.lines):
                 if idx not in matched_idx2:
                     x1, y1, x2, y2 = [int(round(v)) for v in l]
-                    cv2.line(canvas, (x1 + w1, y1), (x2 + w1, y2), COLOR_LINE_UNMATCH, 1, cv2.LINE_AA)
+                    cv2.line(canvas, (x1 + offset_x2, y1), (x2 + offset_x2, y2), COLOR_LINE_UNMATCH, 1, cv2.LINE_AA)
 
         for l1, l2 in zip(match_res.matched_lines1, match_res.matched_lines2):
             x1a, y1a, x2a, y2a = [int(round(v)) for v in l1]
             x1b, y1b, x2b, y2b = [int(round(v)) for v in l2]
             cv2.line(canvas, (x1a, y1a), (x2a, y2a), COLOR_LINE_MATCH, 2, cv2.LINE_AA)
-            cv2.line(canvas, (x1b + w1, y1b), (x2b + w1, y2b), COLOR_LINE_MATCH, 2, cv2.LINE_AA)
+            cv2.line(canvas, (x1b + offset_x2, y1b), (x2b + offset_x2, y2b), COLOR_LINE_MATCH, 2, cv2.LINE_AA)
             if show_lines:
                 mx1, my1 = (x1a + x2a) // 2, (y1a + y2a) // 2
-                mx2, my2 = (x1b + x2b) // 2 + w1, (y1b + y2b) // 2
+                mx2, my2 = (x1b + x2b) // 2 + offset_x2, (y1b + y2b) // 2
                 cv2.line(canvas, (mx1, my1), (mx2, my2), (0, 200, 255), 1, cv2.LINE_AA)
 
         return _draw_legend(
@@ -147,7 +149,7 @@ def draw_matches(
                 if idx not in matched_idx2:
                     cv2.circle(
                         canvas,
-                        (int(round(pt[0])) + w1, int(round(pt[1]))),
+                        (int(round(pt[0])) + offset_x2, int(round(pt[1]))),
                         2,
                         COLOR_UNMATCHED,
                         -1,
@@ -159,7 +161,7 @@ def draw_matches(
         for i in range(len(match_res.matched_kpts1)):
             if not inlier_mask[i]:
                 p1 = (int(round(match_res.matched_kpts1[i, 0])), int(round(match_res.matched_kpts1[i, 1])))
-                p2 = (int(round(match_res.matched_kpts2[i, 0])) + w1, int(round(match_res.matched_kpts2[i, 1])))
+                p2 = (int(round(match_res.matched_kpts2[i, 0])) + offset_x2, int(round(match_res.matched_kpts2[i, 1])))
                 if show_lines:
                     cv2.line(canvas, p1, p2, COLOR_OUTLIER, 1, cv2.LINE_AA)
                 cv2.circle(canvas, p1, 3, COLOR_OUTLIER, -1, cv2.LINE_AA)
