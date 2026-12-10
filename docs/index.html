@@ -104,8 +104,10 @@
     .metric-label { font-size: 0.8rem; color: var(--muted); }
     .metric-val { font-size: 1.2rem; font-weight: 700; margin-top: 2px; }
     canvas, #cloudResultImg {
-      width: 100%;
+      max-width: 100%;
+      width: auto;
       height: auto;
+      margin: 0 auto;
       border-radius: 8px;
       background: #0b1220;
       display: block;
@@ -331,6 +333,15 @@
       `).join("");
     }
 
+    function imreadFullRes(imgEl) {
+      const off = document.createElement("canvas");
+      off.width = imgEl.naturalWidth || imgEl.width;
+      off.height = imgEl.naturalHeight || imgEl.height;
+      const octx = off.getContext("2d");
+      octx.drawImage(imgEl, 0, 0, off.width, off.height);
+      return cv.imread(off);
+    }
+
     async function runPipeline() {
       const img1El = document.getElementById("preview1");
       const img2El = document.getElementById("preview2");
@@ -357,7 +368,7 @@
       document.getElementById("cloudMetricsMd").textContent = "";
       document.getElementById("resultCard").style.display = "block";
 
-      const src1 = cv.imread(img1El);
+      const src1 = imreadFullRes(img1El);
       const gray1 = new cv.Mat();
       cv.cvtColor(src1, gray1, cv.COLOR_RGBA2GRAY);
 
@@ -390,7 +401,7 @@
       }
 
       // Two-image matching mode
-      const src2 = cv.imread(img2El);
+      const src2 = imreadFullRes(img2El);
       const gray2 = new cv.Mat();
       cv.cvtColor(src2, gray2, cv.COLOR_RGBA2GRAY);
 
