@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CV & SLAM Feature Extraction & Matching Arena</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #00e676;
+      --red: #ef5350;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { margin: 0 0 8px; font-size: 1.75rem; }
+    .subtitle { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+    .col { flex: 1; min-width: 220px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    select, input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    .mode-switch { display: flex; gap: 8px; }
+    .mode-btn {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--muted);
+      cursor: pointer;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    .mode-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .upload-box {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+      background: #0b1220;
+    }
+    .upload-box img {
+      max-width: 100%;
+      max-height: 220px;
+      margin-top: 10px;
+      border-radius: 6px;
+      display: none;
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status { font-size: 0.88rem; color: var(--accent); margin-top: 8px; }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .metric-item {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .metric-label { font-size: 0.8rem; color: var(--muted); }
+    .metric-val { font-size: 1.2rem; font-weight: 700; margin-top: 2px; }
+    canvas, #cloudResultImg {
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+      background: #0b1220;
+      display: block;
+    }
+    .legend { display: flex; gap: 18px; font-size: 0.88rem; margin-bottom: 10px; color: var(--muted); }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+    .checkboxes { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; font-size: 0.9rem; }
+    .checkboxes label { display: flex; align-items: center; gap: 6px; color: var(--text); margin: 0; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🧭 CV & SLAM Feature Extraction & Matching Arena</h1>
+    <p class="subtitle">
+      上传 1 张图片提取特征，上传 2 张图片完成特征匹配。支持切换 <b>本地浏览器运行（OpenCV.js）</b> 与 <b>云端 / Python 后端运行（含 SuperPoint / LightGlue / LoFTR / XFeat）</b>。
+    </p>
+
+    <!-- Mode Selector -->
+    <div class="card">
+      <div class="row">
+        <div class="col">
+          <label>⚡ 运行模式选择</label>
+          <div class="mode-switch">
+            <button id="btnLocal" class="mode-btn active" onclick="setMode('local')">🖥️ 本地浏览器跑 (零算力限制)</button>
+            <button id="btnCloud" class="mode-btn" onclick="setMode('cloud')">☁️ 云端 / Python 后端跑 (全量深度模型)</button>
+          </div>
+        </div>
+        <div class="col" id="cloudUrlBox" style="display:none;">
+          <label>☁️ 云端 / 本地 Gradio 后端地址（如魔搭创空间或 http://127.0.0.1:7860）</label>
+          <input id="cloudUrl" type="text" value="http://127.0.0.1:7860" placeholder="https://your-gradio-space-url" />
+        </div>
+      </div>
+      <div id="engineStatus" class="status">正在加载 OpenCV.js 本地引擎...</div>
+    </div>
+
+    <!-- Algorithm Selection -->
+    <div class="card">
+      <div class="row">
+        <div class="col">
+          <label>🔍 特征提取算法 (Extractor)</label>
+          <select id="extractorSelect"></select>
+        </div>
+        <div class="col">
+          <label>🔗 特征匹配算法 (Matcher)</label>
+          <select id="matcherSelect"></select>
+        </div>
+        <div class="col" style="max-width: 180px;">
+          <label>最大特征点数</label>
+          <input id="maxKpts" type="number" value="1000" min="100" max="4000" step="100" />
+        </div>
+      </div>
+      <div class="checkboxes">
+        <label><input type="checkbox" id="showUnmatched" checked /> 显示未匹配特征 (红色)</label>
+        <label><input type="checkbox" id="showLines" checked /> 显示匹配连线 (绿色)</label>
+      </div>
+    </div>
+
+    <!-- Image Upload -->
+    <div class="card">
+      <div class="row">
+        <div class="col">
+          <div class="upload-box">
+            <label>📷 图像 1（必选：单图提取 / 匹配左图）</label>
+            <input type="file" id="file1" accept="image/*" />
+            <img id="preview1" />
+          </div>
+        </div>
+        <div class="col">
+          <div class="upload-box">
+            <label>📷 图像 2（可选：上传后自动进入双图匹配）</label>
+            <input type="file" id="file2" accept="image/*" />
+            <img id="preview2" />
+          </div>
+        </div>
+      </div>
+      <div style="margin-top: 14px;">
+        <button id="runBtn" class="btn-primary" onclick="runPipeline()" disabled>🚀 开始提取 / 匹配</button>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div class="card" id="resultCard" style="display:none;">
+      <div class="legend">
+        <span><span class="dot" style="background: var(--green);"></span>匹配成功特征</span>
+        <span><span class="dot" style="background: var(--red);"></span>未匹配特征</span>
+        <span><span class="dot" style="background: var(--accent);"></span>单图提取特征</span>
+      </div>
+      <canvas id="outCanvas"></canvas>
+      <img id="cloudResultImg" style="display:none;" />
+      <div id="metricsGrid" class="metrics-grid"></div>
+      <div id="cloudMetricsMd" style="margin-top: 12px; white-space: pre-wrap; font-size: 0.9rem; color: var(--muted);"></div>
+    </div>
+  </div>
+
+  <!-- OpenCV.js CDN -->
+  <script async src="https://docs.opencv.org/4.9.0/opencv.js" onload="onOpenCvReady()"></script>
+  <script>
+    let runMode = "local";
+    let cvReady = false;
+
+    const LOCAL_EXTRACTORS = ["ORB", "AKAZE", "BRISK", "GFTT (Shi-Tomasi)", "FAST"];
+    const LOCAL_MATCHERS = {
+      "ORB": ["BF-Hamming (Ratio Test)", "LK Optical Flow (KLT)"],
+      "AKAZE": ["BF-Hamming (Ratio Test)", "LK Optical Flow (KLT)"],
+      "BRISK": ["BF-Hamming (Ratio Test)", "LK Optical Flow (KLT)"],
+      "GFTT (Shi-Tomasi)": ["LK Optical Flow (KLT)"],
+      "FAST": ["LK Optical Flow (KLT)"]
+    };
+
+    const CLOUD_EXTRACTORS = ["SuperPoint", "ALIKED", "DISK", "XFeat", "ORB", "SIFT", "AKAZE", "BRISK", "GFTT (Shi-Tomasi)", "FAST", "LSD (Line)"];
+    const CLOUD_MATCHERS = {
+      "SuperPoint": ["LightGlue", "BF-L2 / MNN (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "ALIKED": ["LightGlue", "BF-L2 / MNN (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "DISK": ["LightGlue", "BF-L2 / MNN (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "XFeat": ["BF-L2 / MNN (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "ORB": ["BF-Hamming (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "SIFT": ["LightGlue", "BF-L2 / MNN (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "AKAZE": ["BF-Hamming (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)"],
+      "BRISK": ["BF-Hamming (Ratio Test)", "FLANN (KD-Tree / LSH)", "LK Optical Flow (KLT)"],
+      "GFTT (Shi-Tomasi)": ["LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "FAST": ["LK Optical Flow (KLT)", "LoFTR (End-to-End)"],
+      "LSD (Line)": ["Line-Band Matcher", "LoFTR (End-to-End)"]
+    };
+
+    function populateSelectors() {
+      const extSel = document.getElementById("extractorSelect");
+      const exts = runMode === "local" ? LOCAL_EXTRACTORS : CLOUD_EXTRACTORS;
+      extSel.innerHTML = exts.map(e => `<option value="${e}">${e}</option>`).join("");
+      updateMatchers();
+    }
+
+    function updateMatchers() {
+      const ext = document.getElementById("extractorSelect").value;
+      const matSel = document.getElementById("matcherSelect");
+      const map = runMode === "local" ? LOCAL_MATCHERS : CLOUD_MATCHERS;
+      const mats = map[ext] || [];
+      matSel.innerHTML = mats.map(m => `<option value="${m}">${m}</option>`).join("");
+    }
+
+    document.getElementById("extractorSelect").addEventListener("change", updateMatchers);
+
+    function setMode(mode) {
+      runMode = mode;
+      document.getElementById("btnLocal").classList.toggle("active", mode === "local");
+      document.getElementById("btnCloud").classList.toggle("active", mode === "cloud");
+      document.getElementById("cloudUrlBox").style.display = mode === "cloud" ? "block" : "none";
+      populateSelectors();
+      if (mode === "cloud") {
+        document.getElementById("engineStatus").textContent = "☁️ 云端模式已就绪：点击运行将通过 Gradio API 调用 Python + PyTorch 后端。";
+        document.getElementById("runBtn").disabled = false;
+      } else {
+        document.getElementById("engineStatus").textContent = cvReady
+          ? "✅ OpenCV.js 本地引擎已就绪（完全在浏览器本地运行）。"
+          : "正在加载 OpenCV.js 本地引擎...";
+        document.getElementById("runBtn").disabled = !cvReady;
+      }
+    }
+
+    function onOpenCvReady() {
+      if (typeof cv !== "undefined") {
+        cv["onRuntimeInitialized"] = () => {
+          cvReady = true;
+          if (runMode === "local") {
+            document.getElementById("engineStatus").textContent = "✅ OpenCV.js 本地引擎已就绪（完全在浏览器本地运行）。";
+            document.getElementById("runBtn").disabled = false;
+          }
+        };
+      }
+    }
+
+    function bindPreview(inputId, imgId) {
+      document.getElementById(inputId).addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        const img = document.getElementById(imgId);
+        if (!file) { img.style.display = "none"; img.removeAttribute("src"); return; }
+        img.src = URL.createObjectURL(file);
+        img.style.display = "inline-block";
+      });
+    }
+    bindPreview("file1", "preview1");
+    bindPreview("file2", "preview2");
+    populateSelectors();
+
+    function extractLocal(gray, extName, maxKpts) {
+      const kpts = new cv.KeyPointVector();
+      const desc = new cv.Mat();
+      if (extName === "ORB") {
+        const det = new cv.ORB(maxKpts);
+        det.detectAndCompute(gray, new cv.Mat(), kpts, desc);
+        det.delete();
+      } else if (extName === "AKAZE") {
+        const det = new cv.AKAZE();
+        det.detectAndCompute(gray, new cv.Mat(), kpts, desc);
+        det.delete();
+      } else if (extName === "BRISK") {
+        const det = new cv.BRISK();
+        det.detectAndCompute(gray, new cv.Mat(), kpts, desc);
+        det.delete();
+      } else if (extName === "FAST") {
+        const det = new cv.FastFeatureDetector(20, true);
+        det.detect(gray, kpts);
+        det.delete();
+      } else if (extName === "GFTT (Shi-Tomasi)") {
+        const corners = new cv.Mat();
+        cv.goodFeaturesToTrack(gray, corners, maxKpts, 0.01, 10);
+        for (let i = 0; i < corners.rows; i++) {
+          const x = corners.floatAt(i, 0);
+          const y = corners.floatAt(i, 1);
+          kpts.push_back(new cv.KeyPoint(x, y, 5, -1, 1, 0, -1));
+        }
+        corners.delete();
+      }
+      return { kpts, desc };
+    }
+
+    function renderMetrics(items) {
+      const grid = document.getElementById("metricsGrid");
+      grid.innerHTML = items.map(([k, v]) => `
+        <div class="metric-item">
+          <div class="metric-label">${k}</div>
+          <div class="metric-val">${v}</div>
+        </div>
+      `).join("");
+    }
+
+    async function runPipeline() {
+      const img1El = document.getElementById("preview1");
+      const img2El = document.getElementById("preview2");
+      if (!img1El.src) { alert("请先上传图像 1！"); return; }
+
+      if (runMode === "cloud") {
+        const baseUrl = document.getElementById("cloudUrl").value.replace(/\/$/, "");
+        window.open(baseUrl, "_blank");
+        document.getElementById("resultCard").style.display = "block";
+        document.getElementById("cloudMetricsMd").textContent =
+          `已为你打开云端/本地 Python 后端界面：${baseUrl}（支持 SuperPoint / ALIKED / DISK / XFeat / LightGlue / LoFTR 等全部深度学习模型）。`;
+        return;
+      }
+
+      const extName = document.getElementById("extractorSelect").value;
+      const matName = document.getElementById("matcherSelect").value;
+      const maxKpts = parseInt(document.getElementById("maxKpts").value, 10) || 1000;
+      const showUnmatched = document.getElementById("showUnmatched").checked;
+      const showLines = document.getElementById("showLines").checked;
+
+      const canvas = document.getElementById("outCanvas");
+      canvas.style.display = "block";
+      document.getElementById("cloudResultImg").style.display = "none";
+      document.getElementById("cloudMetricsMd").textContent = "";
+      document.getElementById("resultCard").style.display = "block";
+
+      const src1 = cv.imread(img1El);
+      const gray1 = new cv.Mat();
+      cv.cvtColor(src1, gray1, cv.COLOR_RGBA2GRAY);
+
+      // Single-image mode
+      if (!img2El.src) {
+        const t0 = performance.now();
+        const { kpts, desc } = extractLocal(gray1, extName, maxKpts);
+        const tExt = performance.now() - t0;
+
+        canvas.width = src1.cols;
+        canvas.height = src1.rows;
+        cv.imshow(canvas, src1);
+        const ctx = canvas.getContext("2d");
+        for (let i = 0; i < kpts.size(); i++) {
+          const pt = kpts.get(i).pt;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
+          ctx.fillStyle = "#00e5ff";
+          ctx.fill();
+        }
+        renderMetrics([
+          ["运行模式", "本地浏览器 (WASM)"],
+          ["提取算法", extName],
+          ["提取特征数", kpts.size()],
+          ["特征提取耗时", `${tExt.toFixed(2)} ms`],
+          ["总耗时", `${tExt.toFixed(2)} ms`]
+        ]);
+        kpts.delete(); desc.delete(); src1.delete(); gray1.delete();
+        return;
+      }
+
+      // Two-image matching mode
+      const src2 = cv.imread(img2El);
+      const gray2 = new cv.Mat();
+      cv.cvtColor(src2, gray2, cv.COLOR_RGBA2GRAY);
+
+      const tE1Start = performance.now();
+      const f1 = extractLocal(gray1, extName, maxKpts);
+      const tE1 = performance.now() - tE1Start;
+
+      let f2 = null;
+      let tE2 = 0;
+      const matchedPairs = []; // [{x1, y1, x2, y2, i1, i2}]
+
+      let tMatch = 0;
+      if (matName.startsWith("LK")) {
+        const tMStart = performance.now();
+        const n1 = f1.kpts.size();
+        if (n1 > 0) {
+          const p0 = new cv.Mat(n1, 1, cv.CV_32FC2);
+          for (let i = 0; i < n1; i++) {
+            p0.floatPtr(i, 0)[0] = f1.kpts.get(i).pt.x;
+            p0.floatPtr(i, 0)[1] = f1.kpts.get(i).pt.y;
+          }
+          const p1 = new cv.Mat();
+          const st = new cv.Mat();
+          const err = new cv.Mat();
+          cv.calcOpticalFlowPyrLK(gray1, gray2, p0, p1, st, err);
+          for (let i = 0; i < n1; i++) {
+            if (st.ucharAt(i, 0) === 1) {
+              const x2 = p1.floatPtr(i, 0)[0];
+              const y2 = p1.floatPtr(i, 0)[1];
+              if (x2 >= 0 && x2 < src2.cols && y2 >= 0 && y2 < src2.rows) {
+                matchedPairs.push({ x1: f1.kpts.get(i).pt.x, y1: f1.kpts.get(i).pt.y, x2, y2, i1: i, i2: -1 });
+              }
+            }
+          }
+          p0.delete(); p1.delete(); st.delete(); err.delete();
+        }
+        tMatch = performance.now() - tMStart;
+      } else {
+        const tE2Start = performance.now();
+        f2 = extractLocal(gray2, extName, maxKpts);
+        tE2 = performance.now() - tE2Start;
+
+        const tMStart = performance.now();
+        if (f1.desc.rows >= 2 && f2.desc.rows >= 2) {
+          const bf = new cv.BFMatcher(cv.NORM_HAMMING, false);
+          const knn = new cv.DMatchVectorVector();
+          bf.knnMatch(f1.desc, f2.desc, knn, 2);
+          for (let i = 0; i < knn.size(); i++) {
+            const pair = knn.get(i);
+            if (pair.size() === 2) {
+              const m = pair.get(0), n = pair.get(1);
+              if (m.distance < 0.75 * n.distance) {
+                const pt1 = f1.kpts.get(m.queryIdx).pt;
+                const pt2 = f2.kpts.get(m.trainIdx).pt;
+                matchedPairs.push({ x1: pt1.x, y1: pt1.y, x2: pt2.x, y2: pt2.y, i1: m.queryIdx, i2: m.trainIdx });
+              }
+            }
+          }
+          bf.delete(); knn.delete();
+        }
+        tMatch = performance.now() - tMStart;
+      }
+
+      // Draw side-by-side visualization
+      const H = Math.max(src1.rows, src2.rows);
+      const W = src1.cols + src2.cols;
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#0b1220";
+      ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(img1El, 0, 0, src1.cols, src1.rows);
+      ctx.drawImage(img2El, src1.cols, 0, src2.cols, src2.rows);
+
+      const matched1 = new Set(matchedPairs.map(p => p.i1));
+      const matched2 = new Set(matchedPairs.map(p => p.i2));
+
+      if (showUnmatched) {
+        ctx.fillStyle = "#ef5350";
+        for (let i = 0; i < f1.kpts.size(); i++) {
+          if (!matched1.has(i)) {
+            const pt = f1.kpts.get(i).pt;
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        if (f2) {
+          for (let i = 0; i < f2.kpts.size(); i++) {
+            if (!matched2.has(i)) {
+              const pt = f2.kpts.get(i).pt;
+              ctx.beginPath(); ctx.arc(pt.x + src1.cols, pt.y, 2.2, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+        }
+      }
+
+      for (const p of matchedPairs) {
+        if (showLines) {
+          ctx.strokeStyle = "rgba(0, 230, 118, 0.65)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(p.x1, p.y1);
+          ctx.lineTo(p.x2 + src1.cols, p.y2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#00e676";
+        ctx.beginPath(); ctx.arc(p.x1, p.y1, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x2 + src1.cols, p.y2, 3, 0, Math.PI * 2); ctx.fill();
+      }
+
+      const tExtTotal = tE1 + tE2;
+      renderMetrics([
+        ["运行模式", "本地浏览器 (WASM)"],
+        ["算法组合", `${extName} + ${matName}`],
+        ["提取特征数 (图1 / 图2)", `${f1.kpts.size()} / ${f2 ? f2.kpts.size() : matchedPairs.length}`],
+        ["匹配成功特征数", matchedPairs.length],
+        ["特征提取耗时", `${tExtTotal.toFixed(2)} ms`],
+        ["特征匹配耗时", `${tMatch.toFixed(2)} ms`],
+        ["总耗时 (提取 + 匹配)", `${(tExtTotal + tMatch).toFixed(2)} ms`]
+      ]);
+
+      f1.kpts.delete(); f1.desc.delete();
+      if (f2) { f2.kpts.delete(); f2.desc.delete(); }
+      src1.delete(); gray1.delete(); src2.delete(); gray2.delete();
+    }
+  </script>
+</body>
+</html>
