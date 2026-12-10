@@ -1,0 +1,37 @@
+name: Sync to ModelScope Studio
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync-to-modelscope:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitHub repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync changes to ModelScope master
+        env:
+          MS_TOKEN: ${{ secrets.MS_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          MS_URL="https://oauth2:${MS_TOKEN}@www.modelscope.cn/studios/guokeliu/slam-feature-arena.git"
+          git fetch "${MS_URL}" master:ms_master
+          git checkout ms_master
+
+          git checkout main -- app.py requirements.txt README.md src docs tests .gitignore
+
+          if git diff --cached --quiet && git diff --quiet; then
+            echo "No changes to sync to ModelScope."
+          else
+            git add app.py requirements.txt README.md src docs tests .gitignore
+            git commit -m "Sync from GitHub main (${GITHUB_SHA::7})"
+            git push "${MS_URL}" ms_master:master
+            echo "Synced successfully to ModelScope Studio!"
+          fi
