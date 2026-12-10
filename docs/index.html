@@ -64,10 +64,36 @@
     }
     .upload-box {
       border: 2px dashed var(--border);
-      border-radius: 10px;
-      padding: 14px;
+      border-radius: 12px;
+      padding: 20px;
+      min-height: 200px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
       text-align: center;
       background: #0b1220;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      position: relative;
+    }
+    .upload-box:hover, .upload-box.dragover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+    .upload-hint { color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
+    .upload-clear {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      background: rgba(239, 83, 80, 0.2);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 83, 80, 0.4);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      display: none;
     }
     .upload-box img {
       max-width: 100%;
@@ -171,16 +197,20 @@
     <div class="card">
       <div class="row">
         <div class="col">
-          <div class="upload-box">
-            <label>📷 图像 1（必选：单图提取 / 匹配左图）</label>
-            <input type="file" id="file1" accept="image/*" />
+          <div class="upload-box" id="drop1">
+            <button type="button" class="upload-clear" id="clear1" onclick="clearImage(event, 'file1', 'preview1', 'clear1')">✕ 清空</button>
+            <label style="pointer-events:none; font-size:0.95rem; color:var(--text);">📷 图像 1（必选：单图提取 / 匹配左图）</label>
+            <div class="upload-hint">拖拽图片到此处，或点击框内任意位置选择文件</div>
+            <input type="file" id="file1" accept="image/*" style="display:none;" />
             <img id="preview1" />
           </div>
         </div>
         <div class="col">
-          <div class="upload-box">
-            <label>📷 图像 2（可选：上传后自动进入双图匹配）</label>
-            <input type="file" id="file2" accept="image/*" />
+          <div class="upload-box" id="drop2">
+            <button type="button" class="upload-clear" id="clear2" onclick="clearImage(event, 'file2', 'preview2', 'clear2')">✕ 清空</button>
+            <label style="pointer-events:none; font-size:0.95rem; color:var(--text);">📷 图像 2（可选：上传后自动进入双图匹配）</label>
+            <div class="upload-hint">拖拽图片到此处，或点击框内任意位置选择文件</div>
+            <input type="file" id="file2" accept="image/*" style="display:none;" />
             <img id="preview2" />
           </div>
         </div>
@@ -281,17 +311,47 @@
       }
     }
 
-    function bindPreview(inputId, imgId) {
-      document.getElementById(inputId).addEventListener("change", (e) => {
-        const file = e.target.files[0];
-        const img = document.getElementById(imgId);
-        if (!file) { img.style.display = "none"; img.removeAttribute("src"); return; }
-        img.src = URL.createObjectURL(file);
-        img.style.display = "inline-block";
+    function clearImage(e, inputId, imgId, clearId) {
+      e.stopPropagation();
+      const input = document.getElementById(inputId);
+      const img = document.getElementById(imgId);
+      input.value = "";
+      img.style.display = "none";
+      img.removeAttribute("src");
+      document.getElementById(clearId).style.display = "none";
+    }
+
+    function loadFileToPreview(file, imgId, clearId) {
+      if (!file || !file.type.startsWith("image/")) return;
+      const img = document.getElementById(imgId);
+      img.src = URL.createObjectURL(file);
+      img.style.display = "inline-block";
+      document.getElementById(clearId).style.display = "inline-block";
+    }
+
+    function bindUploadZone(dropId, inputId, imgId, clearId) {
+      const zone = document.getElementById(dropId);
+      const input = document.getElementById(inputId);
+
+      zone.addEventListener("click", () => input.click());
+      input.addEventListener("change", (e) => {
+        if (e.target.files[0]) loadFileToPreview(e.target.files[0], imgId, clearId);
+      });
+
+      zone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        zone.classList.add("dragover");
+      });
+      zone.addEventListener("dragleave", () => zone.classList.remove("dragover"));
+      zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        zone.classList.remove("dragover");
+        const file = e.dataTransfer.files[0];
+        if (file) loadFileToPreview(file, imgId, clearId);
       });
     }
-    bindPreview("file1", "preview1");
-    bindPreview("file2", "preview2");
+    bindUploadZone("drop1", "file1", "preview1", "clear1");
+    bindUploadZone("drop2", "file2", "preview2", "clear2");
     populateSelectors();
 
     function extractLocal(gray, extName, maxKpts) {
