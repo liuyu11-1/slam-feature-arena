@@ -1,15 +1,7 @@
----
-title: CV & SLAM Feature Extraction & Matching Arena
-emoji: 🧭
-colorFrom: blue
-colorTo: green
-sdk: gradio
-sdk_version: 4.44.0
-app_file: app.py
-pinned: false
----
-
 # 🧭 CV & SLAM Feature Extraction & Matching Arena
+
+[![Online Demo (GitHub Pages)](https://img.shields.io/badge/🖥️_在线体验-GitHub_Pages_(本地浏览器跑)-0284c7?style=for-the-badge)](https://liuyu11-1.github.io/slam-feature-arena/)
+[![Online Demo (ModelScope)](https://img.shields.io/badge/☁️_在线体验-魔搭创空间_(全量深度学习模型)-6366f1?style=for-the-badge)](https://modelscope.cn/studios/guokeliu/slam-feature-arena)
 
 一个完全开源的**计算机视觉与 SLAM/VIO 图像特征提取与特征匹配在线对比平台**。
 上传 **1 张图片** 即可在线提取特征并统计耗时；上传 **2 张图片** 即可自由组合任意兼容的特征提取与匹配算法（如 `GFTT + LK`、`ORB + BF-Hamming`、`SuperPoint + LightGlue`、`ALIKED + LightGlue`、`XFeat + BF-L2`、`LoFTR`、`LSD + Line-Band` 等），直观查看：
