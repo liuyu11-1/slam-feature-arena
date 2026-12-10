@@ -241,12 +241,11 @@
     let runMode = "local";
     let cvReady = false;
 
-    const LOCAL_EXTRACTORS = ["ORB", "AKAZE", "BRISK", "SIFT", "GFTT (Shi-Tomasi)", "FAST"];
+    const LOCAL_EXTRACTORS = ["ORB", "AKAZE", "BRISK", "GFTT (Shi-Tomasi)", "FAST"];
     const LOCAL_MATCHERS = {
       "ORB": ["BF-Hamming (Ratio Test)", "BF-Hamming (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
       "AKAZE": ["BF-Hamming (Ratio Test)", "BF-Hamming (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
       "BRISK": ["BF-Hamming (Ratio Test)", "BF-Hamming (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
-      "SIFT": ["BF-L2 (Ratio Test)", "BF-L2 (CrossCheck 互近邻)", "LK Optical Flow (KLT)"],
       "GFTT (Shi-Tomasi)": ["LK Optical Flow (KLT)"],
       "FAST": ["LK Optical Flow (KLT)"]
     };
@@ -294,7 +293,7 @@
         document.getElementById("runBtn").disabled = false;
       } else {
         document.getElementById("engineStatus").textContent = cvReady
-          ? "✅ OpenCV.js 本地引擎已就绪（完全在浏览器本地运行）。"
+          ? "✅ OpenCV.js 本地引擎已就绪（ORB/AKAZE/BRISK/GFTT/FAST）。如需 SIFT+FLANN 或深度学习模型，请切换到右侧【☁️ 云端跑】。"
           : "正在加载 OpenCV.js 本地引擎...";
         document.getElementById("runBtn").disabled = !cvReady;
       }
@@ -305,7 +304,7 @@
         cv["onRuntimeInitialized"] = () => {
           cvReady = true;
           if (runMode === "local") {
-            document.getElementById("engineStatus").textContent = "✅ OpenCV.js 本地引擎已就绪（完全在浏览器本地运行）。";
+            document.getElementById("engineStatus").textContent = "✅ OpenCV.js 本地引擎已就绪（ORB/AKAZE/BRISK/GFTT/FAST）。如需 SIFT+FLANN 或深度学习模型，请切换到右侧【☁️ 云端跑】。";
             document.getElementById("runBtn").disabled = false;
           }
         };
@@ -446,6 +445,15 @@
     }
 
     async function runPipeline() {
+      try {
+        await _runPipelineInner();
+      } catch (err) {
+        console.error(err);
+        alert("运行出错：" + (err && err.message ? err.message : String(err)));
+      }
+    }
+
+    async function _runPipelineInner() {
       const img1El = document.getElementById("preview1");
       const img2El = document.getElementById("preview2");
       if (!img1El.src) { alert("请先上传图像 1！"); return; }
