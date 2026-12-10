@@ -531,8 +531,9 @@
         tMatch = performance.now() - tMStart;
       }
 
-      // Optional Fundamental-Matrix RANSAC geometric verification
+      // Optional RANSAC geometric verification (Fundamental Matrix if available, else Homography RANSAC)
       let tRansac = 0;
+      let ransacType = "RANSAC";
       let inlierMask = matchedPairs.map(() => true);
       if (useRansac && matchedPairs.length >= 8) {
         const tRStart = performance.now();
@@ -546,14 +547,27 @@
           pts2.floatPtr(i, 0)[1] = matchedPairs[i].y2;
         }
         const mask = new cv.Mat();
-        const F = cv.findFundamentalMat(pts1, pts2, cv.FM_RANSAC, 3.0, 0.99, mask);
-        if (!mask.empty()) {
-          inlierMask = [];
-          for (let i = 0; i < nM; i++) {
-            inlierMask.push(mask.ucharAt(i, 0) !== 0);
+        let M = null;
+        try {
+          if (typeof cv.findFundamentalMat === "function" && typeof cv.FM_RANSAC !== "undefined") {
+            ransacType = "F-Matrix RANSAC";
+            M = cv.findFundamentalMat(pts1, pts2, cv.FM_RANSAC, 3.0, 0.99, mask);
+          } else if (typeof cv.findHomography === "function") {
+            ransacType = "Homography RANSAC";
+            M = cv.findHomography(pts1, pts2, cv.RANSAC, 3.0, mask);
           }
+          if (!mask.empty()) {
+            inlierMask = [];
+            for (let i = 0; i < nM; i++) {
+              inlierMask.push(mask.ucharAt(i, 0) !== 0);
+            }
+          }
+        } catch (err) {
+          console.warn("RANSAC skipped:", err);
+        } finally {
+          pts1.delete(); pts2.delete(); mask.delete();
+          if (M) M.delete();
         }
-        pts1.delete(); pts2.delete(); mask.delete(); F.delete();
         tRansac = performance.now() - tRStart;
       }
 
@@ -648,7 +662,7 @@
         ["特征匹配耗时", `${tMatch.toFixed(2)} ms`]
       ];
       if (useRansac) {
-        metricItems.push(["RANSAC 几何验证耗时", `${tRansac.toFixed(2)} ms`]);
+        metricItems.push([`${ransacType} 耗时`, `${tRansac.toFixed(2)} ms`]);
       }
       metricItems.push(["总耗时", `${(tExtTotal + tMatch + tRansac).toFixed(2)} ms`]);
       renderMetrics(metricItems);
