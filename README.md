@@ -55,17 +55,21 @@ python app.py
 
 ---
 
-## 🌐 如何部署到 GitHub 并免费在线运行（Hugging Face Spaces）
+## 🌐 在线体验方式（无需安装环境）
 
-1. **注册账号**：分别注册 [GitHub](https://github.com) 和 [Hugging Face](https://huggingface.co) 账号。
-2. **推送代码到 GitHub**：在 GitHub 新建一个公开仓库，将本项目代码 `git push` 到 `main` 分支。
-3. **创建 Hugging Face Space**：
-   - 登录 Hugging Face → 点击右上角 `+ New Space`。
-   - 选择 **SDK: Gradio**，硬件选免费的 **CPU basic**（或按需选配 GPU）。
-4. **配置自动同步（一次配置，永久自动更新）**：
-   - 在 Hugging Face `Settings -> Access Tokens` 创建一个有 **Write** 权限的 Token。
-   - 在你的 GitHub 仓库 `Settings -> Secrets and variables -> Actions` 中新增 3 个 Repository Secrets：
-     - `HF_TOKEN`：刚才创建的 Hugging Face Write Token
-     - `HF_USERNAME`：你的 Hugging Face 用户名
-     - `HF_SPACE_NAME`：你创建的 Space 名称
-   - 以后每次 `git push` 到 GitHub `main` 分支，`.github/workflows/sync-hf-spaces.yml` 会自动把代码同步到 Hugging Face Spaces 并上线！
+1. **🖥️ GitHub Pages 双模式在线版（推荐，零算力限制）**：
+   - 直接打开：**https://liuyu11-1.github.io/slam-feature-arena/**
+   - 默认在**本地浏览器（OpenCV.js / WASM）**运行，支持 ORB、AKAZE、BRISK、GFTT+LK、FAST+LK 等传统 CV/SLAM 算法，零延迟、不休眠。
+   - 页面顶部可一键切换为 **☁️ 云端后端模式**，直达全量 PyTorch 深度学习版。
+2. **☁️ 魔搭创空间云端版（全量深度学习模型）**：
+   - 直接打开：**https://modelscope.cn/studios/guokeliu/slam-feature-arena**
+   - 运行完整 Python + PyTorch 后端，支持 **SuperPoint、ALIKED、DISK、XFeat、LightGlue、LoFTR、SIFT、LSD** 等全部算法。
+
+---
+
+## 🛠️ 如何 Fork 本项目并部署你自己的在线版
+
+1. **开启 GitHub Pages（免费本地浏览器版）**：
+   - Fork 本仓库 → 进入 `Settings -> Pages` → Branch 选择 `main`，文件夹选择 `/docs` → 点击 `Save` 即可上线。
+2. **部署到魔搭创空间（免费云端全量深度版）**：
+   - 在 [魔搭社区](https://modelscope.cn/) 创建 Gradio 类型的 Studio，将本仓库代码推送到魔搭 `master` 分支并选择 `app.py` 启动即可。
