@@ -382,10 +382,11 @@
         canvas.height = src1.rows;
         cv.imshow(canvas, src1);
         const ctx = canvas.getContext("2d");
+        const rSingle = Math.max(2, Math.min(6, Math.round(Math.max(src1.cols, src1.rows) / 280)));
         for (let i = 0; i < kpts.size(); i++) {
           const pt = kpts.get(i).pt;
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, rSingle, 0, Math.PI * 2);
           ctx.fillStyle = "#00e5ff";
           ctx.fill();
         }
@@ -478,20 +479,24 @@
 
       const matched1 = new Set(matchedPairs.map(p => p.i1));
       const matched2 = new Set(matchedPairs.map(p => p.i2));
+      const baseScale = Math.max(src1.cols, src1.rows, src2.cols, src2.rows);
+      const rMatched = Math.max(2, Math.min(6, Math.round(baseScale / 280)));
+      const rUnmatched = Math.max(1.5, rMatched * 0.75);
+      const lw = Math.max(1, Math.min(3, Math.round(baseScale / 700)));
 
       if (showUnmatched) {
         ctx.fillStyle = "#ef5350";
         for (let i = 0; i < f1.kpts.size(); i++) {
           if (!matched1.has(i)) {
             const pt = f1.kpts.get(i).pt;
-            ctx.beginPath(); ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, rUnmatched, 0, Math.PI * 2); ctx.fill();
           }
         }
         if (f2) {
           for (let i = 0; i < f2.kpts.size(); i++) {
             if (!matched2.has(i)) {
               const pt = f2.kpts.get(i).pt;
-              ctx.beginPath(); ctx.arc(pt.x + src1.cols, pt.y, 2.2, 0, Math.PI * 2); ctx.fill();
+              ctx.beginPath(); ctx.arc(pt.x + src1.cols, pt.y, rUnmatched, 0, Math.PI * 2); ctx.fill();
             }
           }
         }
@@ -500,15 +505,15 @@
       for (const p of matchedPairs) {
         if (showLines) {
           ctx.strokeStyle = "rgba(0, 230, 118, 0.65)";
-          ctx.lineWidth = 1;
+          ctx.lineWidth = lw;
           ctx.beginPath();
           ctx.moveTo(p.x1, p.y1);
           ctx.lineTo(p.x2 + src1.cols, p.y2);
           ctx.stroke();
         }
         ctx.fillStyle = "#00e676";
-        ctx.beginPath(); ctx.arc(p.x1, p.y1, 3, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(p.x2 + src1.cols, p.y2, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x1, p.y1, rMatched, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x2 + src1.cols, p.y2, rMatched, 0, Math.PI * 2); ctx.fill();
       }
 
       const tExtTotal = tE1 + tE2;
