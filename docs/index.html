@@ -160,8 +160,10 @@
         </div>
       </div>
       <div class="checkboxes">
+        <label><input type="checkbox" id="useRansac" checked /> 启用基础矩阵 RANSAC 几何验证</label>
         <label><input type="checkbox" id="showUnmatched" checked /> 显示未匹配特征 (红色)</label>
         <label><input type="checkbox" id="showLines" checked /> 显示匹配连线 (绿色)</label>
+        <label><input type="checkbox" id="showOutliers" /> 显示 RANSAC 剔除的外点 (橙色)</label>
       </div>
     </div>
 
@@ -191,8 +193,9 @@
     <!-- Results -->
     <div class="card" id="resultCard" style="display:none;">
       <div class="legend">
-        <span><span class="dot" style="background: var(--green);"></span>匹配成功特征</span>
+        <span><span class="dot" style="background: var(--green);"></span>匹配成功 / RANSAC 内点</span>
         <span><span class="dot" style="background: var(--red);"></span>未匹配特征</span>
+        <span><span class="dot" style="background: #ffa726;"></span>RANSAC 外点 (可选)</span>
         <span><span class="dot" style="background: var(--accent);"></span>单图提取特征</span>
       </div>
       <canvas id="outCanvas"></canvas>
@@ -359,8 +362,10 @@
       const extName = document.getElementById("extractorSelect").value;
       const matName = document.getElementById("matcherSelect").value;
       const maxKpts = parseInt(document.getElementById("maxKpts").value, 10) || 1000;
+      const useRansac = document.getElementById("useRansac").checked;
       const showUnmatched = document.getElementById("showUnmatched").checked;
       const showLines = document.getElementById("showLines").checked;
+      const showOutliers = document.getElementById("showOutliers").checked;
 
       const canvas = document.getElementById("outCanvas");
       canvas.style.display = "block";
@@ -466,6 +471,34 @@
         tMatch = performance.now() - tMStart;
       }
 
+      // Optional Fundamental-Matrix RANSAC geometric verification
+      let tRansac = 0;
+      let inlierMask = matchedPairs.map(() => true);
+      if (useRansac && matchedPairs.length >= 8) {
+        const tRStart = performance.now();
+        const nM = matchedPairs.length;
+        const pts1 = new cv.Mat(nM, 1, cv.CV_32FC2);
+        const pts2 = new cv.Mat(nM, 1, cv.CV_32FC2);
+        for (let i = 0; i < nM; i++) {
+          pts1.floatPtr(i, 0)[0] = matchedPairs[i].x1;
+          pts1.floatPtr(i, 0)[1] = matchedPairs[i].y1;
+          pts2.floatPtr(i, 0)[0] = matchedPairs[i].x2;
+          pts2.floatPtr(i, 0)[1] = matchedPairs[i].y2;
+        }
+        const mask = new cv.Mat();
+        const F = cv.findFundamentalMat(pts1, pts2, cv.FM_RANSAC, 3.0, 0.99, mask);
+        if (!mask.empty()) {
+          inlierMask = [];
+          for (let i = 0; i < nM; i++) {
+            inlierMask.push(mask.ucharAt(i, 0) !== 0);
+          }
+        }
+        pts1.delete(); pts2.delete(); mask.delete(); F.delete();
+        tRansac = performance.now() - tRStart;
+      }
+
+      const inlierCount = inlierMask.filter(Boolean).length;
+
       // Draw side-by-side visualization with a clear gap between images
       const gap = Math.max(24, Math.round(Math.max(src1.cols, src2.cols) * 0.05));
       const offsetX2 = src1.cols + gap;
@@ -479,8 +512,14 @@
       ctx.drawImage(img1El, 0, 0, src1.cols, src1.rows);
       ctx.drawImage(img2El, offsetX2, 0, src2.cols, src2.rows);
 
-      const matched1 = new Set(matchedPairs.map(p => p.i1));
-      const matched2 = new Set(matchedPairs.map(p => p.i2));
+      const matched1 = new Set();
+      const matched2 = new Set();
+      matchedPairs.forEach((p, idx) => {
+        if (inlierMask[idx]) {
+          matched1.add(p.i1);
+          matched2.add(p.i2);
+        }
+      });
       const baseScale = Math.max(src1.cols, src1.rows, src2.cols, src2.rows);
       const rMatched = Math.max(2, Math.min(6, Math.round(baseScale / 280)));
       const rUnmatched = Math.max(1.5, rMatched * 0.75);
@@ -504,7 +543,25 @@
         }
       }
 
-      for (const p of matchedPairs) {
+      if (showOutliers) {
+        matchedPairs.forEach((p, idx) => {
+          if (inlierMask[idx]) return;
+          if (showLines) {
+            ctx.strokeStyle = "rgba(255, 167, 38, 0.55)";
+            ctx.lineWidth = lw;
+            ctx.beginPath();
+            ctx.moveTo(p.x1, p.y1);
+            ctx.lineTo(p.x2 + offsetX2, p.y2);
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#ffa726";
+          ctx.beginPath(); ctx.arc(p.x1, p.y1, rMatched, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(p.x2 + offsetX2, p.y2, rMatched, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+
+      matchedPairs.forEach((p, idx) => {
+        if (!inlierMask[idx]) return;
         if (showLines) {
           ctx.strokeStyle = "rgba(0, 230, 118, 0.65)";
           ctx.lineWidth = lw;
@@ -516,18 +573,25 @@
         ctx.fillStyle = "#00e676";
         ctx.beginPath(); ctx.arc(p.x1, p.y1, rMatched, 0, Math.PI * 2); ctx.fill();
         ctx.beginPath(); ctx.arc(p.x2 + offsetX2, p.y2, rMatched, 0, Math.PI * 2); ctx.fill();
-      }
+      });
 
       const tExtTotal = tE1 + tE2;
-      renderMetrics([
+      const metricItems = [
         ["运行模式", "本地浏览器 (WASM)"],
         ["算法组合", `${extName} + ${matName}`],
         ["提取特征数 (图1 / 图2)", `${f1.kpts.size()} / ${f2 ? f2.kpts.size() : matchedPairs.length}`],
-        ["匹配成功特征数", matchedPairs.length],
+        [
+          useRansac ? "匹配成功 (RANSAC 内点 / 原始)" : "匹配成功特征数",
+          useRansac ? `${inlierCount} / ${matchedPairs.length}` : matchedPairs.length
+        ],
         ["特征提取耗时", `${tExtTotal.toFixed(2)} ms`],
-        ["特征匹配耗时", `${tMatch.toFixed(2)} ms`],
-        ["总耗时 (提取 + 匹配)", `${(tExtTotal + tMatch).toFixed(2)} ms`]
-      ]);
+        ["特征匹配耗时", `${tMatch.toFixed(2)} ms`]
+      ];
+      if (useRansac) {
+        metricItems.push(["RANSAC 几何验证耗时", `${tRansac.toFixed(2)} ms`]);
+      }
+      metricItems.push(["总耗时", `${(tExtTotal + tMatch + tRansac).toFixed(2)} ms`]);
+      renderMetrics(metricItems);
 
       f1.kpts.delete(); f1.desc.delete();
       if (f2) { f2.kpts.delete(); f2.desc.delete(); }
