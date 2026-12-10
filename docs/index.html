@@ -395,13 +395,35 @@
         det.detect(gray, kpts);
         det.delete();
       }
+      const raw = [];
       for (let i = 0; i < kpts.size(); i++) {
-        const p = kpts.get(i).pt;
-        pts.push({ x: p.x, y: p.y });
+        const kp = kpts.get(i);
+        raw.push({ idx: i, x: kp.pt.x, y: kp.pt.y, response: kp.response });
+      }
+      if (raw.length > maxKpts) {
+        raw.sort((a, b) => b.response - a.response);
+        raw.length = maxKpts;
+      }
+
+      let finalDesc = desc;
+      if (!desc.empty() && raw.length < desc.rows) {
+        finalDesc = new cv.Mat(raw.length, desc.cols, desc.type());
+        for (let i = 0; i < raw.length; i++) {
+          const srcRow = desc.row(raw[i].idx);
+          const dstRow = finalDesc.row(i);
+          srcRow.copyTo(dstRow);
+          srcRow.delete();
+          dstRow.delete();
+        }
+        desc.delete();
+      }
+
+      for (let i = 0; i < raw.length; i++) {
+        pts.push({ x: raw[i].x, y: raw[i].y });
       }
       kpts.delete();
       emptyMask.delete();
-      return { pts, desc };
+      return { pts, desc: finalDesc };
     }
 
     function renderMetrics(items) {
