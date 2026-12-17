@@ -7,10 +7,6 @@ from typing import Dict, List, Optional, Tuple, Type
 from .base import BaseExtractor, BaseMatcher
 
 
-# Accept older API calls without listing the misleading name in the UI.
-_MATCHER_ALIASES = {"BF-L2 / MNN (Ratio Test)": "BF-L2 (Ratio Test)"}
-
-
 class AlgorithmRegistry:
     """Central registry managing all available extractors and matchers."""
 
@@ -40,7 +36,6 @@ class AlgorithmRegistry:
         return self._extractors[name]
 
     def get_matcher_cls(self, name: str) -> Type[BaseMatcher]:
-        name = _MATCHER_ALIASES.get(name, name)
         if name not in self._matchers:
             raise KeyError(f"Unknown matcher: {name}")
         return self._matchers[name]
@@ -51,10 +46,9 @@ class AlgorithmRegistry:
         return self._extractor_instances[name]
 
     def get_matcher(self, name: str) -> BaseMatcher:
-        cls = self.get_matcher_cls(name)
-        if cls.name not in self._matcher_instances:
-            self._matcher_instances[cls.name] = cls()
-        return self._matcher_instances[cls.name]
+        if name not in self._matcher_instances:
+            self._matcher_instances[name] = self.get_matcher_cls(name)()
+        return self._matcher_instances[name]
 
     def get_compatible_matchers(self, extractor_name: str) -> List[str]:
         """Return all matchers compatible with the given extractor."""
@@ -70,7 +64,6 @@ class AlgorithmRegistry:
 
     def check_compatibility(self, extractor_name: str, matcher_name: str) -> Tuple[bool, str]:
         """Check whether an extractor + matcher pair can be executed together."""
-        matcher_name = _MATCHER_ALIASES.get(matcher_name, matcher_name)
         if extractor_name not in self._extractors:
             return False, f"未知的特征提取算法: {extractor_name}"
         if matcher_name not in self._matchers:

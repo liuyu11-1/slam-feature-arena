@@ -23,14 +23,6 @@ def _cv_kpts_to_array(kpts) -> tuple[np.ndarray, np.ndarray]:
     return pts, scores
 
 
-def _limit_cv_features(kpts, desc, max_keypoints: int):
-    """OpenCV can exceed nfeatures when multiple responses tie at the cutoff."""
-    if len(kpts) <= max_keypoints:
-        return kpts, desc
-    order = np.argsort([-kp.response for kp in kpts], kind="stable")[:max_keypoints]
-    return [kpts[i] for i in order], desc[order] if desc is not None else None
-
-
 @REGISTRY.register_extractor
 class ORBExtractor(BaseExtractor):
     name = "ORB"
@@ -42,7 +34,6 @@ class ORBExtractor(BaseExtractor):
         gray = _to_gray(image_rgb)
         orb = cv2.ORB_create(nfeatures=max_keypoints)
         kpts, desc = orb.detectAndCompute(gray, None)
-        kpts, desc = _limit_cv_features(kpts, desc, max_keypoints)
         pts, scores = _cv_kpts_to_array(kpts)
         return FeatureResult(
             keypoints=pts,
@@ -65,7 +56,6 @@ class SIFTExtractor(BaseExtractor):
         gray = _to_gray(image_rgb)
         sift = cv2.SIFT_create(nfeatures=max_keypoints)
         kpts, desc = sift.detectAndCompute(gray, None)
-        kpts, desc = _limit_cv_features(kpts, desc, max_keypoints)
         pts, scores = _cv_kpts_to_array(kpts)
         scales = np.array([kp.size for kp in kpts], dtype=np.float32) if kpts else np.zeros((0,), dtype=np.float32)
         oris = np.array([kp.angle for kp in kpts], dtype=np.float32) if kpts else np.zeros((0,), dtype=np.float32)
@@ -90,7 +80,10 @@ class AKAZEExtractor(BaseExtractor):
         gray = _to_gray(image_rgb)
         akaze = cv2.AKAZE_create()
         kpts, desc = akaze.detectAndCompute(gray, None)
-        kpts, desc = _limit_cv_features(kpts, desc, max_keypoints)
+        if kpts and len(kpts) > max_keypoints:
+            order = np.argsort([-kp.response for kp in kpts])[:max_keypoints]
+            kpts = [kpts[i] for i in order]
+            desc = desc[order] if desc is not None else None
         pts, scores = _cv_kpts_to_array(kpts)
         return FeatureResult(
             keypoints=pts,
@@ -112,7 +105,10 @@ class BRISKExtractor(BaseExtractor):
         gray = _to_gray(image_rgb)
         brisk = cv2.BRISK_create()
         kpts, desc = brisk.detectAndCompute(gray, None)
-        kpts, desc = _limit_cv_features(kpts, desc, max_keypoints)
+        if kpts and len(kpts) > max_keypoints:
+            order = np.argsort([-kp.response for kp in kpts])[:max_keypoints]
+            kpts = [kpts[i] for i in order]
+            desc = desc[order] if desc is not None else None
         pts, scores = _cv_kpts_to_array(kpts)
         return FeatureResult(
             keypoints=pts,

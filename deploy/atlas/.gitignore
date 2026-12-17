@@ -1,5 +1,0 @@
-local/
-*.onnx
-*.om
-*.npz
-__pycache__/

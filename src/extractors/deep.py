@@ -6,7 +6,6 @@ import numpy as np
 
 from src.core.base import BaseExtractor, FeatureResult
 from src.core.registry import REGISTRY
-from src.grid_selection import SP_GRID_THRESHOLD, grid_indices, needs_grid, quota_indices, superpoint_pool_size
 
 
 def _get_torch_device():
@@ -28,7 +27,6 @@ class _LightGlueExtractorBase(BaseExtractor):
 
     category = "Deep Learning"
     _lg_cls_name: str = ""
-    _model_args = {}
 
     def __init__(self) -> None:
         self._model = None
@@ -46,20 +44,17 @@ class _LightGlueExtractorBase(BaseExtractor):
         device = _get_torch_device()
         if self._model is None or self._max_kpts_cached != max_keypoints:
             cls = getattr(lightglue, self._lg_cls_name)
-            self._model = cls(max_num_keypoints=max_keypoints, **self._model_args).eval().to(device)
+            self._model = cls(max_num_keypoints=max_keypoints).eval().to(device)
             self._max_kpts_cached = max_keypoints
         return self._model, device
 
-    def extract(
-        self, image_rgb: np.ndarray, max_keypoints: int = 1000, *, native_resolution: bool = False
-    ) -> FeatureResult:
-        """Set native_resolution to bypass LightGlue's default input resizing."""
+    def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
         import torch
 
         model, device = self._ensure_model(max_keypoints)
         img_t = _rgb_to_tensor(image_rgb, device)
         with torch.inference_mode():
-            feats = model.extract(img_t, resize=None) if native_resolution else model.extract(img_t)
+            feats = model.extract(img_t)
 
         kpts = feats["keypoints"][0].detach().cpu().numpy().astype(np.float32)
         descs = feats["descriptors"][0].detach().cpu().numpy().astype(np.float32)
@@ -84,46 +79,6 @@ class SuperPointExtractor(_LightGlueExtractorBase):
     descriptor_type = "superpoint"
     _lg_cls_name = "SuperPoint"
     description = "自监督深度学习关键点检测与描述子，抗光照与弱纹理能力强，经典搭配 LightGlue。"
-
-
-@REGISTRY.register_extractor
-class SuperPointGridExtractor(SuperPointExtractor):
-    name = "SuperPoint (Grid)"
-    description = "放宽 SuperPoint 候选阈值，在 8×8 区域内优先保留高分点，剩余名额按全局分数补齐。"
-    _model_args = {"detection_threshold": SP_GRID_THRESHOLD}
-    adaptive = False
-
-    def extract(self, image_rgb, max_keypoints=1000, *, native_resolution=False):
-        import torch
-
-        pool = super().extract(image_rgb, superpoint_pool_size(max_keypoints),
-                               native_resolution=native_resolution)
-        grid = True
-        if self.adaptive:
-            keep = np.flatnonzero(pool.scores > .0005)
-            if len(keep) > max_keypoints:
-                keep = keep[np.argsort(-pool.scores[keep], kind="stable")[:max_keypoints]]
-            grid = needs_grid(pool.keypoints[keep], pool.image_size, max_keypoints)
-        if grid:
-            keep = quota_indices(pool.keypoints, pool.scores, pool.image_size, max_keypoints)
-        feats = pool.extra["lg_feats"]
-        idx = torch.as_tensor(keep, dtype=torch.long, device=feats["keypoints"].device)
-        selected = {
-            key: val.index_select(1, idx) if key in ("keypoints", "keypoint_scores", "descriptors") else val
-            for key, val in feats.items()
-        }
-        return FeatureResult(
-            keypoints=pool.keypoints[keep], descriptors=pool.descriptors[keep], scores=pool.scores[keep],
-            descriptor_type=self.descriptor_type, image_size=pool.image_size,
-            extra={"lg_feats": selected, "candidate_indices": keep, "grid_used": grid},
-        )
-
-
-@REGISTRY.register_extractor
-class SuperPointAdaptiveExtractor(SuperPointGridExtractor):
-    name = "SuperPoint (Adaptive)"
-    description = "前视相机的地面主要在下半幅时，按默认点数、下半幅点数和格子覆盖决定是否分区。"
-    adaptive = True
 
 
 @REGISTRY.register_extractor
@@ -184,28 +139,4 @@ class XFeatExtractor(BaseExtractor):
             descriptor_type=self.descriptor_type,
             image_size=(image_rgb.shape[1], image_rgb.shape[0]),
             extra={"xfeat_out": out},
-        )
-
-
-@REGISTRY.register_extractor
-class XFeatGridExtractor(XFeatExtractor):
-    name = "XFeat (Grid)"
-    description = "从最多 4 倍预算的 XFeat 候选点中，按 8×8 网格逐轮选取高分点，减少特征聚集。"
-
-    def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
-        import torch
-
-        # Reuse the regular extractor's weights and retain the original candidate indices.
-        pool = REGISTRY.get_extractor("XFeat").extract(image_rgb, max_keypoints=4 * max_keypoints)
-        keep = grid_indices(pool.keypoints, pool.scores, pool.image_size, max_keypoints)
-        raw = pool.extra["xfeat_out"]
-        idx = torch.as_tensor(keep, dtype=torch.long, device=raw["keypoints"].device)
-        selected = {key: value.index_select(0, idx) for key, value in raw.items()}
-        return FeatureResult(
-            keypoints=pool.keypoints[keep],
-            descriptors=pool.descriptors[keep],
-            scores=pool.scores[keep],
-            descriptor_type=self.descriptor_type,
-            image_size=pool.image_size,
-            extra={"xfeat_out": selected, "candidate_indices": keep},
         )
