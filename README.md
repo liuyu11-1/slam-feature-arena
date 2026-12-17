@@ -23,6 +23,9 @@
 对比 9 个序列的 162 对图像和 54 段短轨迹。建议先上板验证 **SuperPoint + 双向 LK**，关键帧单独测试 **SuperPoint + MNN + Ratio**。精度参照为 ALIKED。当前验证覆盖主机 PyTorch 与 ONNX Runtime，板端 ATC、MindX 与耗时待测。
 
 - 单图和双图均显示 8×8 网格中至少有 1 点和至少有 3 点的格数。LK 的图 2 是跟踪结果，只有首帧为独立提取。
+- Python / 魔搭新增 **SuperPoint (Grid)**，保留通过较低阈值的候选点，按 8×8 网格分配名额。可搭配双向 LK、MNN + Ratio 和 LightGlue。低分点可能更难重检，建议同时观察几何一致点和空间分布。
+- **SuperPoint (Adaptive)** 按点数、下半幅点数和小格覆盖决定是否分区，适用于下倾的前视相机。新增的 **LK + Exposure** 保留已成功跟踪的点，仅在亮度变化较大时尝试找回丢失点。两项均可单独选择。
+- Atlas 示例已支持 640×360 的 SuperPoint 模型。可用 `--grid` 分区选点，用 `run_sequence.py --grid --rebalance` 在补点时保护每个网格内的旧轨迹。默认策略保持不变。
 - Python / 魔搭新增 **XFeat (Grid)**，从最多 4 倍候选点中轮流选取各网格高分点。复现时输入 512×512 灰度图、500 点，并勾选「保持输入尺寸」。
 - 新增 **MNN + Ratio**，先以 0.8 筛选正向最近邻与次近邻的距离比，再验证反向最近邻。网页本地版支持二进制描述子，Python 版还支持浮点描述子。旧版 BF-L2 仅做单向比率检验，原 Python 名称仍能使用。
 - GitHub Pages 选择云端模式后会打开 Gradio 页面。请在新页面重新选图和算法。
@@ -37,7 +40,7 @@
 | 传统角点 | **GFTT (Shi-Tomasi)** | VINS-Mono / OpenVINS / Kimera-VIO |
 | 传统角点 | **FAST** | Basalt / OpenVINS |
 | 传统线特征 | **LSD (Line)** | PL-SLAM / 室内弱纹理结构 |
-| 深度学习 | **SuperPoint** | AirSLAM / LF²SLAM / LightGlue |
+| 深度学习 | **SuperPoint / SuperPoint (Grid) / SuperPoint (Adaptive)** | 常规、分区和自适应选点，可保留 LightGlue 张量 |
 | 深度学习 | **ALIKED** | 高重复率轻量深度特征 + LightGlue |
 | 深度学习 | **DISK** | 强化学习局部特征 + LightGlue |
 | 深度学习 | **XFeat** | CVPR 2024 端侧极速深度特征 |
@@ -45,7 +48,7 @@
 ### 特征匹配器 (Matchers)
 | 类别 | 算法 | 兼容特征 |
 | :--- | :--- | :--- |
-| 光流追踪 | **LK Optical Flow (KLT)** | 任意点特征（如 `GFTT+LK`, `FAST+LK`） |
+| 光流追踪 | **LK Optical Flow (KLT) / LK + Exposure** | 任意点特征（如 `GFTT+LK`, `FAST+LK`） |
 | 传统匹配 | **BF-Hamming (Ratio Test)** | ORB / AKAZE / BRISK |
 | 传统匹配 | **BF-L2 (Ratio Test)** | SIFT / SuperPoint / ALIKED / DISK / XFeat |
 | 传统匹配 | **MNN + Ratio** | ORB / AKAZE / BRISK / SIFT / SuperPoint / ALIKED / DISK / XFeat / XFeat (Grid) |
@@ -65,7 +68,7 @@
 | **FAST** | `LK Optical Flow (KLT)` | 🖥️ 网页本地 & ☁️ 魔搭云端 | Basalt / OpenVINS 高帧率光流追踪 |
 | **SIFT** | `FLANN (KD-Tree)`、`BF-L2 (Ratio Test)`、`LightGlue` | ☁️ 魔搭云端 / 本地 Python | 通用 CV / SfM 三维重建 |
 | **LSD (Line)** | `Line-Band Matcher` | ☁️ 魔搭云端 / 本地 Python | PL-SLAM / 室内走廊等弱纹理结构 |
-| **SuperPoint** | `LightGlue`、`BF-L2 / MNN + Ratio`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | AirSLAM / LF²SLAM / 剧烈光照与弱纹理 |
+| **SuperPoint / SuperPoint (Grid) / SuperPoint (Adaptive)** | `LightGlue`、`双向 LK / LK + Exposure`、`BF-L2 / MNN + Ratio`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | AirSLAM / LF²SLAM / 剧烈光照与弱纹理 |
 | **ALIKED / DISK** | `LightGlue`、`BF-L2 / MNN + Ratio`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | 大视角变化 / 高精度深度学习匹配 |
 | **XFeat / XFeat (Grid)** | `BF-L2 / MNN + Ratio`、`LK 光流`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | CVPR 2024 端侧极速轻量级深度特征 |
 | **无检测器（端到端）** | `LoFTR (End-to-End)` | ☁️ 魔搭云端 / 本地 Python | 极弱纹理 / 重复纹理 / 大基线 |

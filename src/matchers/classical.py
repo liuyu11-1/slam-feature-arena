@@ -9,6 +9,7 @@ import numpy as np
 
 from src.core.base import BaseMatcher, FeatureResult, MatchResult
 from src.core.registry import REGISTRY
+from src.exposure import recover
 
 
 def _empty_match() -> MatchResult:
@@ -22,6 +23,7 @@ def _empty_match() -> MatchResult:
 @REGISTRY.register_matcher
 class LKOpticalFlowMatcher(BaseMatcher):
     name = "LK Optical Flow (KLT)"
+    compensate_exposure = False
     category = "Optical Flow"
     supported_descriptor_types = ("none", "binary", "sift", "float", "superpoint", "aliked", "disk", "xfeat")
     requires_images = True
@@ -47,9 +49,11 @@ class LKOpticalFlowMatcher(BaseMatcher):
             criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
         )
         p1, st_fwd, _ = cv2.calcOpticalFlowPyrLK(gray1, gray2, p0, None, **lk_params)
+        if p1 is None or st_fwd is None:
+            return _empty_match()
         p0_back, st_bwd, _ = cv2.calcOpticalFlowPyrLK(gray2, gray1, p1, None, **lk_params)
 
-        if p1 is None or st_fwd is None or p0_back is None or st_bwd is None:
+        if p0_back is None or st_bwd is None:
             return _empty_match()
 
         fb_err = np.linalg.norm(p0.reshape(-1, 2) - p0_back.reshape(-1, 2), axis=1)
@@ -64,8 +68,10 @@ class LKOpticalFlowMatcher(BaseMatcher):
         valid = (st_fwd.ravel() == 1) & (st_bwd.ravel() == 1) & (fb_err < 1.5) & in_bounds
 
         valid_indices = np.where(valid)[0].astype(np.int32)
-        mk1 = feat1.keypoints[valid_indices]
         mk2 = p1_flat[valid_indices]
+        if self.compensate_exposure:
+            valid_indices, mk2 = recover(gray1, gray2, p0, valid_indices, mk2)
+        mk1 = feat1.keypoints[valid_indices]
         matches = np.stack([valid_indices, np.arange(len(valid_indices), dtype=np.int32)], axis=1)
 
         return MatchResult(
@@ -75,6 +81,13 @@ class LKOpticalFlowMatcher(BaseMatcher):
             all_kpts1=feat1.keypoints,
             all_kpts2=mk2,
         )
+
+
+@REGISTRY.register_matcher
+class ExposureLKMatcher(LKOpticalFlowMatcher):
+    name = "LK + Exposure"
+    description = "保留双向 LK 成功点。亮度变化明显时，用局部对比度归一化找回丢失点，并核验原图小块相关性。"
+    compensate_exposure = True
 
 
 @REGISTRY.register_matcher

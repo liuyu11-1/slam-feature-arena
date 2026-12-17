@@ -6,6 +6,7 @@ import numpy as np
 
 from src.core.base import BaseExtractor, FeatureResult
 from src.core.registry import REGISTRY
+from src.grid_selection import SP_GRID_THRESHOLD, grid_indices, needs_grid, quota_indices, superpoint_pool_size
 
 
 def _get_torch_device():
@@ -27,6 +28,7 @@ class _LightGlueExtractorBase(BaseExtractor):
 
     category = "Deep Learning"
     _lg_cls_name: str = ""
+    _model_args = {}
 
     def __init__(self) -> None:
         self._model = None
@@ -44,7 +46,7 @@ class _LightGlueExtractorBase(BaseExtractor):
         device = _get_torch_device()
         if self._model is None or self._max_kpts_cached != max_keypoints:
             cls = getattr(lightglue, self._lg_cls_name)
-            self._model = cls(max_num_keypoints=max_keypoints).eval().to(device)
+            self._model = cls(max_num_keypoints=max_keypoints, **self._model_args).eval().to(device)
             self._max_kpts_cached = max_keypoints
         return self._model, device
 
@@ -82,6 +84,46 @@ class SuperPointExtractor(_LightGlueExtractorBase):
     descriptor_type = "superpoint"
     _lg_cls_name = "SuperPoint"
     description = "自监督深度学习关键点检测与描述子，抗光照与弱纹理能力强，经典搭配 LightGlue。"
+
+
+@REGISTRY.register_extractor
+class SuperPointGridExtractor(SuperPointExtractor):
+    name = "SuperPoint (Grid)"
+    description = "放宽 SuperPoint 候选阈值，在 8×8 区域内优先保留高分点，剩余名额按全局分数补齐。"
+    _model_args = {"detection_threshold": SP_GRID_THRESHOLD}
+    adaptive = False
+
+    def extract(self, image_rgb, max_keypoints=1000, *, native_resolution=False):
+        import torch
+
+        pool = super().extract(image_rgb, superpoint_pool_size(max_keypoints),
+                               native_resolution=native_resolution)
+        grid = True
+        if self.adaptive:
+            keep = np.flatnonzero(pool.scores > .0005)
+            if len(keep) > max_keypoints:
+                keep = keep[np.argsort(-pool.scores[keep], kind="stable")[:max_keypoints]]
+            grid = needs_grid(pool.keypoints[keep], pool.image_size, max_keypoints)
+        if grid:
+            keep = quota_indices(pool.keypoints, pool.scores, pool.image_size, max_keypoints)
+        feats = pool.extra["lg_feats"]
+        idx = torch.as_tensor(keep, dtype=torch.long, device=feats["keypoints"].device)
+        selected = {
+            key: val.index_select(1, idx) if key in ("keypoints", "keypoint_scores", "descriptors") else val
+            for key, val in feats.items()
+        }
+        return FeatureResult(
+            keypoints=pool.keypoints[keep], descriptors=pool.descriptors[keep], scores=pool.scores[keep],
+            descriptor_type=self.descriptor_type, image_size=pool.image_size,
+            extra={"lg_feats": selected, "candidate_indices": keep, "grid_used": grid},
+        )
+
+
+@REGISTRY.register_extractor
+class SuperPointAdaptiveExtractor(SuperPointGridExtractor):
+    name = "SuperPoint (Adaptive)"
+    description = "前视相机的地面主要在下半幅时，按默认点数、下半幅点数和格子覆盖决定是否分区。"
+    adaptive = True
 
 
 @REGISTRY.register_extractor
@@ -143,23 +185,6 @@ class XFeatExtractor(BaseExtractor):
             image_size=(image_rgb.shape[1], image_rgb.shape[0]),
             extra={"xfeat_out": out},
         )
-
-
-def grid_indices(
-    keypoints: np.ndarray, scores: np.ndarray, image_size: tuple[int, int], max_keypoints: int
-) -> np.ndarray:
-    """Select one point per occupied cell per round, breaking ties by confidence."""
-    if len(keypoints) <= max_keypoints:
-        return np.arange(len(keypoints))
-    xy = np.clip((keypoints * 8 / image_size).astype(np.int32), 0, 7)
-    cells = xy[:, 1] * 8 + xy[:, 0]
-    order = np.lexsort((-scores, cells))
-    # Each point's round is its zero-based rank within the sorted cell.
-    starts = np.r_[True, np.diff(cells[order]) != 0]
-    positions = np.arange(len(order))
-    rounds = np.empty_like(order)
-    rounds[order] = positions - np.maximum.accumulate(positions * starts)
-    return np.lexsort((-scores, rounds))[:max_keypoints]
 
 
 @REGISTRY.register_extractor

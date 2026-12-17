@@ -2,11 +2,38 @@
 
 import argparse
 import json
+from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
 
 import cv2
 import numpy as np
+
+
+def size_stride(extractor):
+    if extractor not in ("superpoint", "xfeat"):
+        raise ValueError(f"Unknown extractor: {extractor}")
+    return 8 if extractor == "superpoint" else 32
+
+
+@lru_cache(maxsize=2)
+def _helper(name):
+    """Find the small CPU helpers in either the standalone kit or this repo."""
+    import importlib.util
+    here = Path(__file__).resolve().parent
+    file = here / (name + ".py")
+    if not file.is_file():
+        file = here.parent.parent / "src" / (name + ".py")
+    if not file.is_file():
+        raise FileNotFoundError(f"Copy src/{name}.py next to run_dense.py to use this option")
+    spec = importlib.util.spec_from_file_location(name, file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _grid_selector():
+    return _helper("grid_selection")
 
 
 def read_gray(path, size):
@@ -62,7 +89,7 @@ def _sample(grid, points, mode):
     return result
 
 
-def _superpoint_mask(heat):
+def _superpoint_mask(heat, threshold=0.0005):
     kernel = np.ones((9, 9), np.uint8)
     peaks = heat == cv2.dilate(heat, kernel)
     # Two further passes recover isolated peaks after suppressing their neighbors.
@@ -72,13 +99,16 @@ def _superpoint_mask(heat):
         peaks |= free & (rest == cv2.dilate(rest, kernel))
     peaks[:4] = peaks[-4:] = False
     peaks[:, :4] = peaks[:, -4:] = False
-    return peaks & (heat > 0.0005)
+    return peaks & (heat > threshold)
 
 
-def decode(outputs, extractor, top_k=500, descriptors=True):
+def decode(outputs, extractor, top_k=500, descriptors=True, grid=False, auto_grid=False):
     """Decode static dense maps into variable-length (xy, scores, descriptors)."""
+    size_stride(extractor)
     if top_k < 1:
         raise ValueError("top_k must be positive")
+    if auto_grid and (grid or extractor != "superpoint"):
+        raise ValueError("Use auto_grid for SuperPoint only, without grid")
     # Bind by channel count so ATC output order does not affect decoding.
     maps = {a.shape[1]: a[0].astype(np.float32, copy=False) for a in outputs
             if a.ndim == 4 and a.shape[0] == 1}
@@ -97,7 +127,8 @@ def decode(outputs, extractor, top_k=500, descriptors=True):
     prob /= prob.sum(axis=0)
     heat = prob[:64].reshape(8, 8, h, w).transpose(2, 0, 3, 1).reshape(h * 8, w * 8)
     if extractor == "superpoint":
-        keep = _superpoint_mask(heat)
+        threshold = _grid_selector().SP_GRID_THRESHOLD if grid or auto_grid else 0.0005
+        keep = _superpoint_mask(heat, threshold)
     else:
         keep = (heat > 0.05) & (heat == cv2.dilate(heat, np.ones((5, 5), np.uint8)))
         keep[0, 0] = False
@@ -109,7 +140,25 @@ def decode(outputs, extractor, top_k=500, descriptors=True):
     scores = heat[y, x]
     if extractor == "xfeat":
         scores *= _sample(maps[1].transpose(1, 2, 0), pts, "reliability")[:, 0]
-    if extractor == "superpoint" and len(scores) <= top_k:
+    if auto_grid:
+        high = np.flatnonzero(scores > 0.0005)
+        if len(high) > top_k:
+            high = high[np.argsort(-scores[high], kind="stable")[:top_k]]
+        grid = _grid_selector().needs_grid(pts[high], (w * 8, h * 8), top_k)
+        if not grid:
+            pts, scores = pts[high], scores[high]
+    if grid:
+        selector = _grid_selector()
+        if extractor == "superpoint":
+            pick = selector.quota_indices
+            pool_size = selector.superpoint_pool_size(top_k)
+        else:
+            pick = selector.grid_indices
+            pool_size = top_k * 4
+        pool = np.argsort(-scores, kind="stable")[:pool_size]
+        pool = pool[scores[pool] > 0]
+        order = pool[pick(pts[pool], scores[pool], (8 * w, 8 * h), top_k)]
+    elif extractor == "superpoint" and len(scores) <= top_k:
         order = np.arange(len(scores))
     else:
         order = np.argsort(-scores)[:top_k]
@@ -153,24 +202,29 @@ def load_backend(path, size, device=0):
     return infer
 
 
-def track(a, b, points):
+def track(a, b, points, return_indices=False, compensate_exposure=False):
     """Bidirectional pyramidal LK. Keep in-bounds tracks with FB error < 1.5 px."""
     empty = np.empty((0, 2), np.float32)
+    empty_result = (np.empty(0, np.int32), empty) if return_indices else (empty, empty)
     if len(points) == 0:
-        return empty, empty
+        return empty_result
     options = dict(winSize=(21, 21), maxLevel=3,
                    criteria=(cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 30, 0.01))
     q, forward, _ = cv2.calcOpticalFlowPyrLK(a, b, points, None, **options)
     if q is None:
-        return empty, empty
+        return empty_result
     p, backward, _ = cv2.calcOpticalFlowPyrLK(b, a, q, None, **options)
     if p is None:
-        return empty, empty
+        return empty_result
     ok = (forward.ravel() == 1) & (backward.ravel() == 1)
     ok &= np.linalg.norm(points - p.reshape(-1, 2), axis=1) < 1.5
     q = q.reshape(-1, 2)
     ok &= ((q >= 0) & (q < b.shape[::-1])).all(axis=1)
-    return points[ok], q[ok]
+    idx = np.flatnonzero(ok)
+    q = q[idx]
+    if compensate_exposure:
+        idx, q = _helper("exposure").recover(a, b, points, idx, q)
+    return (idx if return_indices else points[idx]), q
 
 
 def match_descriptors(features, ratio):
@@ -187,7 +241,7 @@ def match_descriptors(features, ratio):
     return a[[m.queryIdx for m in matches]], b[[m.trainIdx for m in matches]]
 
 
-def run_pair(infer, images, extractor, top_k, matcher):
+def run_pair(infer, images, extractor, top_k, matcher, grid=False, auto_grid=False, exposure=False):
     start = perf_counter()
     inference = 0.0
     features = []
@@ -196,10 +250,11 @@ def run_pair(infer, images, extractor, top_k, matcher):
         before = perf_counter()
         outputs = infer(x)
         inference += perf_counter() - before
-        features.append(decode(outputs, extractor, top_k, descriptors=matcher != "lk"))
+        features.append(decode(outputs, extractor, top_k, descriptors=matcher != "lk",
+                               grid=grid, auto_grid=auto_grid))
     middle = perf_counter()
     if matcher == "lk":
-        p, q = track(*images, features[0][0])
+        p, q = track(*images, features[0][0], compensate_exposure=exposure)
     else:
         p, q = match_descriptors(features, matcher == "mnn-ratio")
     end = perf_counter()
@@ -217,11 +272,17 @@ def main():
     parser.add_argument("--top-k", type=int, default=500)
     parser.add_argument("--matcher", choices=("mnn-ratio", "mnn", "lk"),
                         help="Default: mnn-ratio for full models, lk for detector-only")
+    parser.add_argument("--grid", action="store_true", help="Apply 8x8 spatial selection on CPU")
+    parser.add_argument("--auto-grid", action="store_true", help="Select grid mode on sparse terrain views")
+    parser.add_argument("--exposure", action="store_true", help="Use optional brightness compensation for LK")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--save", type=Path, help="Save features and matched XY arrays to NPZ")
     args = parser.parse_args()
-    if args.repeat < 1 or args.top_k < 1 or any(v < 32 or v % 32 for v in args.size):
-        parser.error("Use positive --repeat, --top-k and --size dimensions divisible by 32")
+    if args.auto_grid and (args.grid or args.extractor != "superpoint"):
+        parser.error("--auto-grid requires SuperPoint without --grid")
+    stride = size_stride(args.extractor)
+    if args.repeat < 1 or args.top_k < 1 or any(v < 32 or v % stride for v in args.size):
+        parser.error(f"Use positive --repeat, --top-k and --size dimensions >=32 divisible by {stride}")
     images = [read_gray(path, args.size) for path in args.images]
     infer = load_backend(args.model, args.size, args.device)
     probe = infer(preprocess(images[0], args.extractor))
@@ -232,9 +293,11 @@ def main():
         parser.error("Detector-only SuperPoint requires --extractor superpoint --matcher lk")
     if args.matcher is None:
         args.matcher = "lk" if detector_only else "mnn-ratio"
+    if args.exposure and args.matcher != "lk":
+        parser.error("--exposure requires --matcher lk")
     timings = []
     for i in range(args.repeat + 1):
-        features, p, q, times = run_pair(infer, images, args.extractor, args.top_k, args.matcher)
+        features, p, q, times = run_pair(infer, images, args.extractor, args.top_k, args.matcher, args.grid, args.auto_grid, args.exposure)
         if i:
             timings.append(times)
     if args.save:
@@ -246,7 +309,8 @@ def main():
                for j in (50, 95)}
     print(json.dumps(dict(backend="MindX OM" if args.model.suffix.lower() == ".om" else "ORT CPU",
                           size=args.size, extractor=args.extractor, matcher=args.matcher,
-                          detector_only=detector_only, output_bytes_per_image=output_bytes,
+                          detector_only=detector_only, grid=args.grid, auto_grid=args.auto_grid, exposure=args.exposure,
+                          output_bytes_per_image=output_bytes,
                           top_k=args.top_k, repeat=args.repeat,
                           features=[len(f[0]) for f in features], matches=len(p), **summary)))
 

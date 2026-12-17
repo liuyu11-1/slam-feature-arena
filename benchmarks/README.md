@@ -79,3 +79,23 @@ python -m pytest -q
 - [27 对原图的光度检查](depth_check.csv) 支持 Moon_1–8 的 PFM 为光轴深度，Moon_9 需按沿光线的距离换算。这个约定来自当前压缩包的实测，换数据版本后请复查。按文件中原有行序读取，不做垂直翻转。
 - OpenCV 4.13，四线程。PyTorch 2.11 CUDA 在 RTX 5070 Ti 上运行深度模型，OpenCV 在 CPU 上执行。输入使用灰度图，禁用 LightGlue 提取器的默认二次缩放。预热后计时，CUDA 同步，耗时统计取中位数，排除读图、几何评分和绘制。主机默认 CUDA 精度与 CPU FP32 可能有少数边界点差异。
 - [XFeat](https://github.com/verlab/accelerated_features/tree/e92685f57f8318b18725c5c8c0bd28c7fe188d9a) 与 [LightGlue](https://github.com/cvg/LightGlue/tree/5a650c444718caffc2669dc0094cde908f42dd73) 使用公开预训练权重。没有在 LuSNAR 上训练。结果仅对应这批采样图，实际 NPU 时延、整机功耗和 SLAM 轨迹精度需另测。
+
+## 可选的 SuperPoint 分区对照
+
+保留默认检测器列表以复现上面的原始结果。需要比较分区策略时，从项目根目录执行以下命令。后端在这两种模式下都关闭自动长边缩放。结果写入新的本地目录。
+
+```bash
+python -m benchmarks.evaluate /data/LuSNAR run_local/pairs_grid --detectors SuperPoint "SuperPoint (Grid)" --examples
+python -m benchmarks.evaluate_tracks /data/LuSNAR run_local/tracks_grid --detectors SuperPoint "SuperPoint (Grid)"
+```
+
+分区版同时降低候选阈值并修改保留顺序，建议同时查看网格覆盖、独立重检率和连续跟踪结果。该选项不改变上述发布表格。
+
+如需评测自适应选点和曝光补救，从同一份压缩包运行下面两组。图对评测的 `--exposure` 保留普通 LK 对照，连续跟踪模式选用补救版 LK。配置写入输出目录。常规命令仍沿用原有的提取器与匹配器列表。
+
+```bash
+python -m benchmarks.evaluate /data/LuSNAR run_local/pairs_auto --detectors SuperPoint "SuperPoint (Grid)" "SuperPoint (Adaptive)" --exposure
+python -m benchmarks.evaluate_tracks /data/LuSNAR run_local/tracks_auto --detectors "SuperPoint (Adaptive)" --exposure
+```
+
+下半幅优先的规则适合前视、下倾且地表在图像下方的相机。对其他安装方向，请以逐序列统计为准。

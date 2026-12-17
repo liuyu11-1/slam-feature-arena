@@ -26,6 +26,11 @@ PRESETS = {
     "SuperPoint + MNN + Ratio (双目 / 关键帧)": ("SuperPoint", "MNN + Ratio"),
     "SuperPoint + LK (帧间跟踪)": ("SuperPoint", "LK Optical Flow (KLT)"),
     "ALIKED + MNN + Ratio": ("ALIKED", "MNN + Ratio"),
+    "SuperPoint 自适应 + LK": ("SuperPoint (Adaptive)", "LK Optical Flow (KLT)"),
+    "SuperPoint 自适应 + 曝光补偿 LK": ("SuperPoint (Adaptive)", "LK + Exposure"),
+    "SuperPoint 网格选点 + LK": ("SuperPoint (Grid)", "LK Optical Flow (KLT)"),
+    "SuperPoint 网格选点 + MNN + Ratio": ("SuperPoint (Grid)", "MNN + Ratio"),
+    "SuperPoint 网格选点 + LightGlue": ("SuperPoint (Grid)", "LightGlue"),
     "XFeat 网格选点 + LK": ("XFeat (Grid)", "LK Optical Flow (KLT)"),
     "SIFT + LightGlue": ("SIFT", "LightGlue"),
     "LoFTR (无检测器端到端)": ("SuperPoint", "LoFTR (End-to-End)"),
@@ -72,7 +77,7 @@ def _format_single_metrics(metrics, feat) -> str:
 
 
 def _format_match_metrics(metrics, verified, feat1, feat2) -> str:
-    tracking = metrics.matcher_name == "LK Optical Flow (KLT)"
+    tracking = metrics.matcher_name in ("LK Optical Flow (KLT)", "LK + Exposure")
     joint = metrics.matcher_name == "LoFTR (End-to-End)"
     label1 = "图 1 对应点数" if joint else "图 1 提取特征数"
     label2 = "图 2 跟踪点数" if tracking else ("图 2 对应点数" if joint else "图 2 提取特征数")
@@ -210,7 +215,7 @@ def build_demo() -> gr.Blocks:
                 show_lines_cb = gr.Checkbox(value=True, label="显示匹配连线 (绿色)")
                 show_outliers_cb = gr.Checkbox(value=False, label="显示 RANSAC 剔除的外点 (橙色)")
 
-            native_cb = gr.Checkbox(value=False, label="保持输入尺寸（SuperPoint / ALIKED / DISK，复现实验时勾选）")
+            native_cb = gr.Checkbox(value=False, label="保持输入尺寸（含 SuperPoint 网格版 / ALIKED / DISK，复现实验时勾选）")
 
         run_btn = gr.Button("🚀 开始提取 / 匹配", variant="primary", size="lg")
 

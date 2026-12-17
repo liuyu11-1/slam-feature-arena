@@ -24,11 +24,13 @@ METHODS = {
     "BRISK": ["Ratio", "MNN"],
     "SIFT": ["Ratio", "MNN", "FLANN"],
     "SuperPoint": ["Ratio", "MNN", "LK", "LightGlue"],
+    "SuperPoint (Grid)": ["Ratio", "MNN", "LK", "LightGlue"],
+    "SuperPoint (Adaptive)": ["Ratio", "MNN", "LK", "LightGlue"],
     "ALIKED": ["Ratio", "MNN", "LK", "LightGlue"],
     "XFeat": ["Ratio", "MNN", "LK"],
     "XFeat (Grid)": ["Ratio", "MNN", "LK"],
 }
-MATCHERS = {"LK": "LK Optical Flow (KLT)", "MNN": "MNN + Ratio",
+MATCHERS = {"LK": "LK Optical Flow (KLT)", "LKExposure": "LK + Exposure", "MNN": "MNN + Ratio",
             "FLANN": "FLANN (KD-Tree / LSH)", "LightGlue": "LightGlue"}
 FRAMES = (120, 350, 750, 520, 900, 1020)
 
@@ -63,7 +65,7 @@ def timed(function, *args, **kwargs):
 
 
 def detect(image, name, budget):
-    opts = {"native_resolution": True} if name in ("SuperPoint", "ALIKED") else {}
+    opts = {"native_resolution": True} if name in ("SuperPoint", "SuperPoint (Grid)", "SuperPoint (Adaptive)", "ALIKED") else {}
     f, ms = timed(REGISTRY.get_extractor(name).extract, image, budget, **opts)
     if len(f.keypoints) > budget:
         raise ValueError(f"Unexpected keypoint budget overrun for {name}")
@@ -73,7 +75,7 @@ def detect(image, name, budget):
 def match(f, g, a, b, mode):
     norm = "Hamming" if f.descriptor_type == "binary" else "L2"
     method = MATCHERS.get(mode, f"BF-{norm} (Ratio Test)")
-    return timed(REGISTRY.get_matcher(method).match, f, None if mode == "LK" else g, a, b)
+    return timed(REGISTRY.get_matcher(method).match, f, None if mode in ("LK", "LKExposure") else g, a, b)
 
 
 def score(pair, name, inputs, modes, sample):
@@ -95,7 +97,7 @@ def score(pair, name, inputs, modes, sample):
         valid = np.isfinite(errors)
         good = errors <= 3
         spread, _ = coverage(src[good], len(a))
-        t = t1 + ms + (0 if mode == "LK" else t2)
+        t = t1 + ms + (0 if mode in ("LK", "LKExposure") else t2)
         results.append(dict(detector=name, matcher=mode, raw=len(src), scored=int(valid.sum()),
                             correct1=int((errors <= 1).sum()), correct=int(good.sum()),
                             correct_near20=int((good & (depth_under(pair, src) < 20)).sum()),
@@ -123,7 +125,7 @@ def run(args):
     device = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
     config = dict(size=args.size, budget=args.budget, device=device, torch=torch.__version__,
                   opencv=cv2.__version__, numpy=np.__version__, frames=args.frames,
-                  sequences=args.sequences, detectors=args.detectors)
+                  sequences=args.sequences, detectors=args.detectors, exposure=args.exposure)
     (out / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     print(config, flush=True)
     with (out / "features.csv").open("w", newline="", encoding="utf-8") as ft, \
@@ -142,6 +144,8 @@ def run(args):
                     sample = {} if args.examples and frame == args.frames[0] else None
                     for name in args.detectors:
                         modes = METHODS[name]
+                        if args.exposure:
+                            modes = [*modes, *([] if "LK" in modes else ["LK"]), "LKExposure"]
                         if sequence == args.sequences[0] and frame == args.frames[0] and gap == 0:
                             f, _ = detect(a, name, args.budget)
                             g, _ = detect(b, name, args.budget)
@@ -174,8 +178,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--frames", nargs="+", type=int, default=list(FRAMES))
     parser.add_argument("--sequences", nargs="+", type=int, default=list(range(1, 10)))
-    parser.add_argument("--detectors", nargs="+", choices=list(METHODS), default=list(METHODS))
+    parser.add_argument("--detectors", nargs="+", choices=list(METHODS),
+                        default=[name for name in METHODS if name not in ("SuperPoint (Grid)", "SuperPoint (Adaptive)")])
     parser.add_argument("--size", type=int, default=512)
     parser.add_argument("--budget", type=int, default=500)
+    parser.add_argument("--exposure", action="store_true", help="Compare LK with optional exposure recovery")
     parser.add_argument("--examples", action="store_true", help="Save local PNGs and overlays for first source per ZIP")
     run(parser.parse_args())

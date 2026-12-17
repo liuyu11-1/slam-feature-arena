@@ -12,7 +12,10 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from run_dense import decode, load_backend, preprocess, read_gray
+if __package__:
+    from .run_dense import decode, load_backend, preprocess, read_gray, size_stride
+else:
+    from run_dense import decode, load_backend, preprocess, read_gray, size_stride
 
 
 class DenseSuperPoint(nn.Module):
@@ -132,8 +135,9 @@ def main():
     args = parser.parse_args()
     if args.detector_only and args.extractor != "superpoint":
         parser.error("--detector-only requires --extractor superpoint")
-    if args.top_k < 1 or any(v < 32 or v % 32 for v in args.size):
-        parser.error("Use positive --top-k and --size dimensions divisible by 32")
+    stride = size_stride(args.extractor)
+    if args.top_k < 1 or any(v < 32 or v % stride for v in args.size):
+        parser.error(f"Use positive --top-k and --size dimensions >=32 divisible by {stride}")
     sys.path.insert(0, str(args.repo.resolve()))
     torch.set_num_threads(2)
     outputs = ["features", "logits"]
