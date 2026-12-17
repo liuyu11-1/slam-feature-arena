@@ -16,6 +16,17 @@
 
 ## 📦 已集成的开源算法
 
+### 月面仿真与 Atlas 200I DK A2
+
+[查看 LuSNAR 实测表](https://liuyu11-1.github.io/slam-feature-arena/lusnar.html) · [复现实验与生成逐点图](https://github.com/liuyu11-1/slam-feature-arena/tree/main/benchmarks) · [静态 ONNX 导出及 OM 推理](https://github.com/liuyu11-1/slam-feature-arena/tree/main/deploy/atlas)
+
+对比 9 个序列的 162 对图像和 54 段短轨迹。建议先上板验证 **SuperPoint + 双向 LK**，关键帧单独测试 **SuperPoint + MNN + Ratio**。精度参照为 ALIKED。当前验证覆盖主机 PyTorch 与 ONNX Runtime，板端 ATC、MindX 与耗时待测。
+
+- 单图和双图均显示 8×8 网格中至少有 1 点和至少有 3 点的格数。LK 的图 2 是跟踪结果，只有首帧为独立提取。
+- Python / 魔搭新增 **XFeat (Grid)**，从最多 4 倍候选点中轮流选取各网格高分点。复现时输入 512×512 灰度图、500 点，并勾选「保持输入尺寸」。
+- 新增 **MNN + Ratio**，先以 0.8 筛选正向最近邻与次近邻的距离比，再验证反向最近邻。网页本地版支持二进制描述子，Python 版还支持浮点描述子。旧版 BF-L2 仅做单向比率检验，原 Python 名称仍能使用。
+- GitHub Pages 选择云端模式后会打开 Gradio 页面。请在新页面重新选图和算法。
+
 ### 特征提取器 (Extractors)
 | 类别 | 算法 | 典型应用场景 |
 | :--- | :--- | :--- |
@@ -36,7 +47,8 @@
 | :--- | :--- | :--- |
 | 光流追踪 | **LK Optical Flow (KLT)** | 任意点特征（如 `GFTT+LK`, `FAST+LK`） |
 | 传统匹配 | **BF-Hamming (Ratio Test)** | ORB / AKAZE / BRISK |
-| 传统匹配 | **BF-L2 / MNN (Ratio Test)** | SIFT / SuperPoint / ALIKED / DISK / XFeat |
+| 传统匹配 | **BF-L2 (Ratio Test)** | SIFT / SuperPoint / ALIKED / DISK / XFeat |
+| 传统匹配 | **MNN + Ratio** | ORB / AKAZE / BRISK / SIFT / SuperPoint / ALIKED / DISK / XFeat / XFeat (Grid) |
 | 传统匹配 | **FLANN (KD-Tree / LSH)** | 二进制与浮点描述子自动适配 |
 | 线特征匹配 | **Line-Band Matcher** | LSD 线特征 |
 | 深度学习 | **LightGlue** | SuperPoint / ALIKED / DISK / SIFT |
@@ -53,9 +65,9 @@
 | **FAST** | `LK Optical Flow (KLT)` | 🖥️ 网页本地 & ☁️ 魔搭云端 | Basalt / OpenVINS 高帧率光流追踪 |
 | **SIFT** | `FLANN (KD-Tree)`、`BF-L2 (Ratio Test)`、`LightGlue` | ☁️ 魔搭云端 / 本地 Python | 通用 CV / SfM 三维重建 |
 | **LSD (Line)** | `Line-Band Matcher` | ☁️ 魔搭云端 / 本地 Python | PL-SLAM / 室内走廊等弱纹理结构 |
-| **SuperPoint** | `LightGlue`、`BF-L2 / MNN`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | AirSLAM / LF²SLAM / 剧烈光照与弱纹理 |
-| **ALIKED / DISK** | `LightGlue`、`BF-L2 / MNN`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | 大视角变化 / 高精度深度学习匹配 |
-| **XFeat** | `BF-L2 / MNN`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | CVPR 2024 端侧极速轻量级深度特征 |
+| **SuperPoint** | `LightGlue`、`BF-L2 / MNN + Ratio`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | AirSLAM / LF²SLAM / 剧烈光照与弱纹理 |
+| **ALIKED / DISK** | `LightGlue`、`BF-L2 / MNN + Ratio`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | 大视角变化 / 高精度深度学习匹配 |
+| **XFeat / XFeat (Grid)** | `BF-L2 / MNN + Ratio`、`LK 光流`、`FLANN (KD-Tree)` | ☁️ 魔搭云端 / 本地 Python | CVPR 2024 端侧极速轻量级深度特征 |
 | **无检测器（端到端）** | `LoFTR (End-to-End)` | ☁️ 魔搭云端 / 本地 Python | 极弱纹理 / 重复纹理 / 大基线 |
 
 ---
@@ -92,6 +104,7 @@ python app.py
   - 🟠 **橙色（可选开关）**：被 RANSAC 剔除的误匹配外点（Outliers）
 - **关于 RANSAC 几何验证**：
   - **前后两帧（单目运动）**与**左右两帧（双目立体）**均适用，且**无需相机内参或 IMU 等先验信息**。
+  - 内点表示和拟合模型一致，只有带深度与标定的独立评测才能按这里的重投影口径统计正确数。
   - **☁️ 魔搭云端版**采用严格的对极几何 **基础矩阵 $F$ RANSAC（`USAC_MAGSAC`）**，适用于任意三维起伏场景与大视角变化。
   - **🖥️ 本地浏览器版（OpenCV.js）**受 WASM 导出接口限制，回退采用 **单应性矩阵 $H$ RANSAC**，在前后两帧视差较小或地面/墙面占主导的场景下表现优秀；若两帧存在大视角变化且前景/背景深度差极大，建议切换至云端版以获得更精准的几何验证。
 

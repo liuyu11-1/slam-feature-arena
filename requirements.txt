@@ -1,7 +1,8 @@
 numpy>=1.24.0
-opencv-contrib-python-headless>=4.8.0
-gradio>=4.40.0
+opencv-python>=4.8.0,<5
+gradio>=4.40.0,<6
 torch>=2.0.0
 torchvision>=0.15.0
 kornia>=0.7.2
-git+https://github.com/cvg/LightGlue.git
+git+https://github.com/cvg/LightGlue.git@5a650c444718caffc2669dc0094cde908f42dd73
+tqdm>=4.64

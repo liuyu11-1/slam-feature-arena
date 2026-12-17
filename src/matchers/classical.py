@@ -118,7 +118,7 @@ class BFHammingMatcher(BaseMatcher):
 
 @REGISTRY.register_matcher
 class BFL2Matcher(BaseMatcher):
-    name = "BF-L2 / MNN (Ratio Test)"
+    name = "BF-L2 (Ratio Test)"
     category = "Classical"
     supported_descriptor_types = ("sift", "float", "superpoint", "aliked", "disk", "xfeat")
     description = "欧氏距离暴力匹配 + Lowe's Ratio Test，适用于 SIFT 以及 SuperPoint / ALIKED / DISK / XFeat 等浮点描述子。"
@@ -154,6 +154,52 @@ class BFL2Matcher(BaseMatcher):
             matches=np.stack([idx1, idx2], axis=1),
             matched_kpts1=feat1.keypoints[idx1],
             matched_kpts2=feat2.keypoints[idx2],
+        )
+
+
+@REGISTRY.register_matcher
+class MNNRatioMatcher(BaseMatcher):
+    name = "MNN + Ratio"
+    category = "Classical"
+    supported_descriptor_types = ("binary", *BFL2Matcher.supported_descriptor_types)
+    description = "正向最近邻通过 0.8 比率检验后，再要求反向最近邻一致。二进制用汉明距离，浮点用 L2。"
+
+    def match(
+        self,
+        feat1: Optional[FeatureResult],
+        feat2: Optional[FeatureResult],
+        img1_rgb: Optional[np.ndarray] = None,
+        img2_rgb: Optional[np.ndarray] = None,
+    ) -> MatchResult:
+        if (
+            feat1 is None
+            or feat2 is None
+            or feat1.descriptors is None
+            or feat2.descriptors is None
+            or len(feat1.descriptors) == 0
+            or len(feat2.descriptors) < 2
+        ):
+            return _empty_match()
+
+        binary = feat1.descriptor_type == "binary"
+        dtype = np.uint8 if binary else np.float32
+        d1 = np.ascontiguousarray(feat1.descriptors, dtype=dtype)
+        d2 = np.ascontiguousarray(feat2.descriptors, dtype=dtype)
+        bf = cv2.BFMatcher(cv2.NORM_HAMMING if binary else cv2.NORM_L2)
+        forward = bf.knnMatch(d1, d2, k=2)
+        reverse = {m.queryIdx: m.trainIdx for m in bf.match(d2, d1)}
+        pairs = []
+        for neighbors in forward:
+            if len(neighbors) == 2:
+                first, second = neighbors
+                if first.distance < 0.8 * second.distance and reverse.get(first.trainIdx) == first.queryIdx:
+                    pairs.append((first.queryIdx, first.trainIdx))
+
+        indices = np.asarray(pairs, dtype=np.int32).reshape(-1, 2)
+        return MatchResult(
+            matches=indices,
+            matched_kpts1=feat1.keypoints[indices[:, 0]],
+            matched_kpts2=feat2.keypoints[indices[:, 1]],
         )
 
 

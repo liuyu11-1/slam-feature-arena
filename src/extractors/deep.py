@@ -48,13 +48,16 @@ class _LightGlueExtractorBase(BaseExtractor):
             self._max_kpts_cached = max_keypoints
         return self._model, device
 
-    def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
+    def extract(
+        self, image_rgb: np.ndarray, max_keypoints: int = 1000, *, native_resolution: bool = False
+    ) -> FeatureResult:
+        """Set native_resolution to bypass LightGlue's default input resizing."""
         import torch
 
         model, device = self._ensure_model(max_keypoints)
         img_t = _rgb_to_tensor(image_rgb, device)
         with torch.inference_mode():
-            feats = model.extract(img_t)
+            feats = model.extract(img_t, resize=None) if native_resolution else model.extract(img_t)
 
         kpts = feats["keypoints"][0].detach().cpu().numpy().astype(np.float32)
         descs = feats["descriptors"][0].detach().cpu().numpy().astype(np.float32)
@@ -139,4 +142,45 @@ class XFeatExtractor(BaseExtractor):
             descriptor_type=self.descriptor_type,
             image_size=(image_rgb.shape[1], image_rgb.shape[0]),
             extra={"xfeat_out": out},
+        )
+
+
+def grid_indices(
+    keypoints: np.ndarray, scores: np.ndarray, image_size: tuple[int, int], max_keypoints: int
+) -> np.ndarray:
+    """Select one point per occupied cell per round, breaking ties by confidence."""
+    if len(keypoints) <= max_keypoints:
+        return np.arange(len(keypoints))
+    xy = np.clip((keypoints * 8 / image_size).astype(np.int32), 0, 7)
+    cells = xy[:, 1] * 8 + xy[:, 0]
+    order = np.lexsort((-scores, cells))
+    # Each point's round is its zero-based rank within the sorted cell.
+    starts = np.r_[True, np.diff(cells[order]) != 0]
+    positions = np.arange(len(order))
+    rounds = np.empty_like(order)
+    rounds[order] = positions - np.maximum.accumulate(positions * starts)
+    return np.lexsort((-scores, rounds))[:max_keypoints]
+
+
+@REGISTRY.register_extractor
+class XFeatGridExtractor(XFeatExtractor):
+    name = "XFeat (Grid)"
+    description = "从最多 4 倍预算的 XFeat 候选点中，按 8×8 网格逐轮选取高分点，减少特征聚集。"
+
+    def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
+        import torch
+
+        # Reuse the regular extractor's weights and retain the original candidate indices.
+        pool = REGISTRY.get_extractor("XFeat").extract(image_rgb, max_keypoints=4 * max_keypoints)
+        keep = grid_indices(pool.keypoints, pool.scores, pool.image_size, max_keypoints)
+        raw = pool.extra["xfeat_out"]
+        idx = torch.as_tensor(keep, dtype=torch.long, device=raw["keypoints"].device)
+        selected = {key: value.index_select(0, idx) for key, value in raw.items()}
+        return FeatureResult(
+            keypoints=pool.keypoints[keep],
+            descriptors=pool.descriptors[keep],
+            scores=pool.scores[keep],
+            descriptor_type=self.descriptor_type,
+            image_size=pool.image_size,
+            extra={"xfeat_out": selected, "candidate_indices": keep},
         )
