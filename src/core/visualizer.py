@@ -172,7 +172,7 @@ def draw_matches(
         if not inlier_mask[i]:
             continue
         p1 = (int(round(match_res.matched_kpts1[i, 0])), int(round(match_res.matched_kpts1[i, 1])))
-        p2 = (int(round(match_res.matched_kpts2[i, 0])) + w1, int(round(match_res.matched_kpts2[i, 1])))
+        p2 = (int(round(match_res.matched_kpts2[i, 0])) + offset_x2, int(round(match_res.matched_kpts2[i, 1])))
         if show_lines:
             cv2.line(canvas, p1, p2, COLOR_MATCHED, 1, cv2.LINE_AA)
         cv2.circle(canvas, p1, 3, COLOR_MATCHED, -1, cv2.LINE_AA)

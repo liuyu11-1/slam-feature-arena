@@ -9,3 +9,5 @@ Thumbs.db
 *.pt
 *.pth
 *.onnx
+run_local/
+*.om

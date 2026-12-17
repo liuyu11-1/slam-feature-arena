@@ -56,16 +56,24 @@ def apply_ransac(match_result: MatchResult, reproj_threshold: float = 3.0) -> Tu
     return match_result, elapsed_ms
 
 
+def _extract(extractor, image, budget, native_resolution):
+    options = {}
+    if native_resolution and extractor.descriptor_type in ("superpoint", "aliked", "disk"):
+        options["native_resolution"] = True
+    return extractor.extract(image, max_keypoints=budget, **options)
+
+
 def run_extraction(
     image_rgb: np.ndarray,
     extractor_name: str,
     max_keypoints: int = 1000,
+    native_resolution: bool = False,
 ) -> Tuple[FeatureResult, PipelineMetrics]:
     """Run single-image feature extraction with timing."""
     extractor = REGISTRY.get_extractor(extractor_name)
     _sync_cuda()
     t0 = time.perf_counter()
-    feat = extractor.extract(image_rgb, max_keypoints=max_keypoints)
+    feat = _extract(extractor, image_rgb, max_keypoints, native_resolution)
     _sync_cuda()
     t_ext = (time.perf_counter() - t0) * 1000.0
 
@@ -89,6 +97,7 @@ def run_matching(
     max_keypoints: int = 1000,
     use_ransac: bool = True,
     ransac_thresh: float = 3.0,
+    native_resolution: bool = False,
 ) -> Tuple[Optional[FeatureResult], Optional[FeatureResult], MatchResult, PipelineMetrics]:
     """Run two-image feature extraction and matching with detailed timing."""
     ok, msg = REGISTRY.check_compatibility(extractor_name, matcher_name)
@@ -138,7 +147,7 @@ def run_matching(
 
     _sync_cuda()
     t_e1_start = time.perf_counter()
-    feat1 = extractor.extract(img1_rgb, max_keypoints=max_keypoints)
+    feat1 = _extract(extractor, img1_rgb, max_keypoints, native_resolution)
     _sync_cuda()
     t_e1 = (time.perf_counter() - t_e1_start) * 1000.0
 
@@ -149,7 +158,7 @@ def run_matching(
     else:
         _sync_cuda()
         t_e2_start = time.perf_counter()
-        feat2 = extractor.extract(img2_rgb, max_keypoints=max_keypoints)
+        feat2 = _extract(extractor, img2_rgb, max_keypoints, native_resolution)
         _sync_cuda()
         t_e2 = (time.perf_counter() - t_e2_start) * 1000.0
 

@@ -9,6 +9,7 @@ import numpy as np
 
 from src.core.base import BaseMatcher, FeatureResult, MatchResult
 from src.core.registry import REGISTRY
+from src.exposure import recover
 
 
 def _empty_match() -> MatchResult:
@@ -22,6 +23,7 @@ def _empty_match() -> MatchResult:
 @REGISTRY.register_matcher
 class LKOpticalFlowMatcher(BaseMatcher):
     name = "LK Optical Flow (KLT)"
+    compensate_exposure = False
     category = "Optical Flow"
     supported_descriptor_types = ("none", "binary", "sift", "float", "superpoint", "aliked", "disk", "xfeat")
     requires_images = True
@@ -47,9 +49,11 @@ class LKOpticalFlowMatcher(BaseMatcher):
             criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
         )
         p1, st_fwd, _ = cv2.calcOpticalFlowPyrLK(gray1, gray2, p0, None, **lk_params)
+        if p1 is None or st_fwd is None:
+            return _empty_match()
         p0_back, st_bwd, _ = cv2.calcOpticalFlowPyrLK(gray2, gray1, p1, None, **lk_params)
 
-        if p1 is None or st_fwd is None or p0_back is None or st_bwd is None:
+        if p0_back is None or st_bwd is None:
             return _empty_match()
 
         fb_err = np.linalg.norm(p0.reshape(-1, 2) - p0_back.reshape(-1, 2), axis=1)
@@ -64,8 +68,10 @@ class LKOpticalFlowMatcher(BaseMatcher):
         valid = (st_fwd.ravel() == 1) & (st_bwd.ravel() == 1) & (fb_err < 1.5) & in_bounds
 
         valid_indices = np.where(valid)[0].astype(np.int32)
-        mk1 = feat1.keypoints[valid_indices]
         mk2 = p1_flat[valid_indices]
+        if self.compensate_exposure:
+            valid_indices, mk2 = recover(gray1, gray2, p0, valid_indices, mk2)
+        mk1 = feat1.keypoints[valid_indices]
         matches = np.stack([valid_indices, np.arange(len(valid_indices), dtype=np.int32)], axis=1)
 
         return MatchResult(
@@ -75,6 +81,13 @@ class LKOpticalFlowMatcher(BaseMatcher):
             all_kpts1=feat1.keypoints,
             all_kpts2=mk2,
         )
+
+
+@REGISTRY.register_matcher
+class ExposureLKMatcher(LKOpticalFlowMatcher):
+    name = "LK + Exposure"
+    description = "保留双向 LK 成功点。亮度变化明显时，用局部对比度归一化找回丢失点，并核验原图小块相关性。"
+    compensate_exposure = True
 
 
 @REGISTRY.register_matcher
@@ -118,7 +131,7 @@ class BFHammingMatcher(BaseMatcher):
 
 @REGISTRY.register_matcher
 class BFL2Matcher(BaseMatcher):
-    name = "BF-L2 / MNN (Ratio Test)"
+    name = "BF-L2 (Ratio Test)"
     category = "Classical"
     supported_descriptor_types = ("sift", "float", "superpoint", "aliked", "disk", "xfeat")
     description = "欧氏距离暴力匹配 + Lowe's Ratio Test，适用于 SIFT 以及 SuperPoint / ALIKED / DISK / XFeat 等浮点描述子。"
@@ -154,6 +167,52 @@ class BFL2Matcher(BaseMatcher):
             matches=np.stack([idx1, idx2], axis=1),
             matched_kpts1=feat1.keypoints[idx1],
             matched_kpts2=feat2.keypoints[idx2],
+        )
+
+
+@REGISTRY.register_matcher
+class MNNRatioMatcher(BaseMatcher):
+    name = "MNN + Ratio"
+    category = "Classical"
+    supported_descriptor_types = ("binary", *BFL2Matcher.supported_descriptor_types)
+    description = "正向最近邻通过 0.8 比率检验后，再要求反向最近邻一致。二进制用汉明距离，浮点用 L2。"
+
+    def match(
+        self,
+        feat1: Optional[FeatureResult],
+        feat2: Optional[FeatureResult],
+        img1_rgb: Optional[np.ndarray] = None,
+        img2_rgb: Optional[np.ndarray] = None,
+    ) -> MatchResult:
+        if (
+            feat1 is None
+            or feat2 is None
+            or feat1.descriptors is None
+            or feat2.descriptors is None
+            or len(feat1.descriptors) == 0
+            or len(feat2.descriptors) < 2
+        ):
+            return _empty_match()
+
+        binary = feat1.descriptor_type == "binary"
+        dtype = np.uint8 if binary else np.float32
+        d1 = np.ascontiguousarray(feat1.descriptors, dtype=dtype)
+        d2 = np.ascontiguousarray(feat2.descriptors, dtype=dtype)
+        bf = cv2.BFMatcher(cv2.NORM_HAMMING if binary else cv2.NORM_L2)
+        forward = bf.knnMatch(d1, d2, k=2)
+        reverse = {m.queryIdx: m.trainIdx for m in bf.match(d2, d1)}
+        pairs = []
+        for neighbors in forward:
+            if len(neighbors) == 2:
+                first, second = neighbors
+                if first.distance < 0.8 * second.distance and reverse.get(first.trainIdx) == first.queryIdx:
+                    pairs.append((first.queryIdx, first.trainIdx))
+
+        indices = np.asarray(pairs, dtype=np.int32).reshape(-1, 2)
+        return MatchResult(
+            matches=indices,
+            matched_kpts1=feat1.keypoints[indices[:, 0]],
+            matched_kpts2=feat2.keypoints[indices[:, 1]],
         )
 
 
