@@ -188,3 +188,75 @@ class LoFTRMatcher(BaseMatcher):
             matched_kpts2=mk1,
             scores=conf,
         )
+
+
+@REGISTRY.register_matcher
+class LighterGlueMatcher(BaseMatcher):
+    name = "LighterGlue (XFeat)"
+    category = "Deep Learning"
+    supported_descriptor_types = ("xfeat",)
+    description = "XFeat 官方配套的轻量级 LightGlue 匹配器，利用全局上下文信息增强 XFeat 匹配。"
+
+    def __init__(self) -> None:
+        self._model = None
+
+    def _ensure_model(self):
+        import torch
+
+        device = _get_torch_device()
+        if self._model is None:
+            self._model = torch.hub.load(
+                "verlab/accelerated_features",
+                "XFeat",
+                pretrained=True,
+                top_k=4096,
+            )
+            self._model = self._model.to(device).eval()
+        return self._model, device
+
+    def match(
+        self,
+        feat1: Optional[FeatureResult],
+        feat2: Optional[FeatureResult],
+        img1_rgb: Optional[np.ndarray] = None,
+        img2_rgb: Optional[np.ndarray] = None,
+    ) -> MatchResult:
+        import torch
+
+        if (
+            feat1 is None
+            or feat2 is None
+            or "xfeat_out" not in feat1.extra
+            or "xfeat_out" not in feat2.extra
+            or feat1.num_features == 0
+            or feat2.num_features == 0
+        ):
+            return _empty_match()
+
+        model, _ = self._ensure_model()
+        d0 = dict(feat1.extra["xfeat_out"])
+        d1 = dict(feat2.extra["xfeat_out"])
+        d0["image_size"] = feat1.image_size
+        d1["image_size"] = feat2.image_size
+
+        with torch.inference_mode():
+            mkpts0, mkpts1, idx_pairs = model.match_lighterglue(d0, d1)
+
+        if mkpts0 is None or len(mkpts0) == 0:
+            return _empty_match()
+
+        mk0 = np.asarray(mkpts0, dtype=np.float32)
+        mk1 = np.asarray(mkpts1, dtype=np.float32)
+        if idx_pairs is not None and len(idx_pairs) == len(mk0):
+            matches = np.asarray(idx_pairs, dtype=np.int32)
+        else:
+            # Fallback: map matched coordinates back to nearest extracted keypoint indices
+            d_mat1 = np.linalg.norm(mk0[:, None, :] - feat1.keypoints[None, :, :], axis=-1)
+            d_mat2 = np.linalg.norm(mk1[:, None, :] - feat2.keypoints[None, :, :], axis=-1)
+            matches = np.stack([np.argmin(d_mat1, axis=1), np.argmin(d_mat2, axis=1)], axis=1).astype(np.int32)
+
+        return MatchResult(
+            matches=matches,
+            matched_kpts1=mk0,
+            matched_kpts2=mk1,
+        )

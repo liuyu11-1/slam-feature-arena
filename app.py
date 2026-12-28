@@ -24,9 +24,11 @@ _GRADIO_6 = int(gr.__version__.split(".", 1)[0]) >= 6
 
 PRESETS = {
     "GFTT + LK (VINS-Mono / OpenVINS)": ("GFTT (Shi-Tomasi)", "LK Optical Flow (KLT)"),
+    "FAST + BRIEF + BF-Hamming": ("FAST + BRIEF", "BF-Hamming (Ratio Test)"),
     "ORB + BF-Hamming (ORB-SLAM3)": ("ORB", "BF-Hamming (Ratio Test)"),
     "SuperPoint + LightGlue": ("SuperPoint", "LightGlue"),
     "ALIKED + LightGlue": ("ALIKED", "LightGlue"),
+    "XFeat + LighterGlue (轻量级深度上下文匹配)": ("XFeat", "LighterGlue (XFeat)"),
     "XFeat + BF-L2 (端侧极速深度)": ("XFeat", "BF-L2 (Ratio Test)"),
     "SuperPoint + MNN + Ratio (双目 / 关键帧)": ("SuperPoint", "MNN + Ratio"),
     "SuperPoint + LK (帧间跟踪)": ("SuperPoint", "LK Optical Flow (KLT)"),

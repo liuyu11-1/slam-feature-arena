@@ -55,6 +55,7 @@
 | 传统匹配 | **FLANN (KD-Tree / LSH)** | 二进制与浮点描述子自动适配 |
 | 线特征匹配 | **Line-Band Matcher** | LSD 线特征 |
 | 深度学习 | **LightGlue** | SuperPoint / ALIKED / DISK / SIFT |
+| 深度学习 | **LighterGlue (XFeat)** | XFeat（官方轻量级上下文匹配器） |
 | 端到端匹配 | **LoFTR (End-to-End)** | 无检测器 Transformer 半稠密匹配 |
 
 ### 🔗 常见特征提取 × 特征匹配经典搭配对照表

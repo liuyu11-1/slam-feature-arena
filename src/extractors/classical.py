@@ -176,6 +176,35 @@ class FASTExtractor(BaseExtractor):
 
 
 @REGISTRY.register_extractor
+class FASTBRIEFExtractor(BaseExtractor):
+    name = "FAST + BRIEF"
+    category = "Classical"
+    descriptor_type = "binary"
+    description = "FAST 角点检测 + BRIEF 二进制描述子（无旋转不变性），速度极快，适合搭配 BF-Hamming。"
+
+    def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
+        if not hasattr(cv2, "xfeatures2d") or not hasattr(cv2.xfeatures2d, "BriefDescriptorExtractor_create"):
+            raise ImportError("需要安装 `opencv-contrib-python` 才能使用 BRIEF 描述子。")
+
+        gray = _to_gray(image_rgb)
+        fast = cv2.FastFeatureDetector_create(threshold=20, nonmaxSuppression=True)
+        kpts = fast.detect(gray, None)
+        if kpts and len(kpts) > max_keypoints:
+            kpts = sorted(kpts, key=lambda k: k.response, reverse=True)[:max_keypoints]
+
+        brief = cv2.xfeatures2d.BriefDescriptorExtractor_create()
+        kpts, desc = brief.compute(gray, kpts)
+        pts, scores = _cv_kpts_to_array(kpts)
+        return FeatureResult(
+            keypoints=pts,
+            descriptors=desc,
+            scores=scores,
+            descriptor_type=self.descriptor_type,
+            image_size=(gray.shape[1], gray.shape[0]),
+        )
+
+
+@REGISTRY.register_extractor
 class LSDExtractor(BaseExtractor):
     name = "LSD (Line)"
     category = "Line"
