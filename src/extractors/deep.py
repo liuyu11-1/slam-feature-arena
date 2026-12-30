@@ -162,6 +162,7 @@ class XFeatExtractor(BaseExtractor):
                 "XFeat",
                 pretrained=True,
                 top_k=4096,
+                trust_repo=True,
             )
             self._model = self._model.to(device).eval()
         return self._model, device
@@ -208,4 +209,87 @@ class XFeatGridExtractor(XFeatExtractor):
             descriptor_type=self.descriptor_type,
             image_size=pool.image_size,
             extra={"xfeat_out": selected, "candidate_indices": keep},
+        )
+
+
+@REGISTRY.register_extractor
+class RaCoExtractor(BaseExtractor):
+    name = "RaCo"
+    category = "Deep Learning"
+    descriptor_type = "aliked"
+    description = (
+        "ETH CVG 开源 RaCo 关键点检测与排序器（搭配 ALIKED 密集描述子采样），"
+        "原生支持 RaCo + LightGlue、RaCo + LK 及 MNN/BF-L2。"
+    )
+
+    def __init__(self) -> None:
+        self._raco = None
+        self._aliked = None
+
+    def _ensure_models(self):
+        import torch
+
+        try:
+            import lightglue
+        except ImportError as exc:
+            raise ImportError(
+                "RaCo 描述子采样需要安装 `lightglue` 包。请运行: "
+                "`pip install git+https://github.com/cvg/LightGlue.git`"
+            ) from exc
+
+        device = _get_torch_device()
+        if self._raco is None:
+            self._raco = torch.hub.load(
+                "cvg/RaCo",
+                "raco",
+                pretrained=True,
+                trust_repo=True,
+            ).eval().to(device)
+        if self._aliked is None:
+            self._aliked = lightglue.ALIKED(max_num_keypoints=1024).eval().to(device)
+        return self._raco, self._aliked, device
+
+    def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
+        import torch
+
+        raco_model, aliked_model, device = self._ensure_models()
+        img_t = _rgb_to_tensor(image_rgb, device)
+        h, w = image_rgb.shape[:2]
+
+        with torch.inference_mode():
+            raco_out = raco_model.extract(img_t)
+            kpts_px = raco_out["keypoints"]  # (1, N, 2)
+            scores = raco_out.get("ranker_scores", raco_out["keypoint_scores"])  # (1, N)
+
+            # RaCo outputs ranked keypoints; enforce max_keypoints budget by score
+            n_avail = kpts_px.shape[1]
+            if n_avail > max_keypoints:
+                topk_idx = torch.topk(scores[0], k=max_keypoints, sorted=True).indices
+                kpts_px = kpts_px[:, topk_idx, :]
+                scores = scores[:, topk_idx]
+
+            # Sample ALIKED dense descriptors at RaCo keypoint coordinates
+            wh = torch.tensor([w - 1, h - 1], device=device, dtype=kpts_px.dtype)
+            kpts_norm = 2.0 * (kpts_px - aliked_model.coords_offset) / wh - 1.0
+            feature_map, _ = aliked_model.extract_dense_map(img_t)
+            desc_list, _ = aliked_model.desc_head(feature_map, [kpts_norm[0]])
+            descs_t = torch.stack(desc_list)  # (1, K, 128)
+
+            lg_feats = {
+                "keypoints": kpts_px,
+                "descriptors": descs_t,
+                "keypoint_scores": scores,
+                "image_size": torch.tensor([[w, h]], dtype=torch.float32, device=device),
+            }
+
+        kpts = kpts_px[0].detach().cpu().numpy().astype(np.float32)
+        descs = descs_t[0].detach().cpu().numpy().astype(np.float32)
+        sc = scores[0].detach().cpu().numpy().astype(np.float32)
+        return FeatureResult(
+            keypoints=kpts,
+            descriptors=descs,
+            scores=sc,
+            descriptor_type=self.descriptor_type,
+            image_size=(w, h),
+            extra={"lg_feats": lg_feats},
         )

@@ -88,7 +88,12 @@ class AKAZEExtractor(BaseExtractor):
 
     def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
         gray = _to_gray(image_rgb)
-        akaze = cv2.AKAZE_create()
+        if hasattr(cv2, "AKAZE_create"):
+            akaze = cv2.AKAZE_create()
+        elif hasattr(cv2, "xfeatures2d") and hasattr(cv2.xfeatures2d, "AKAZE_create"):
+            akaze = cv2.xfeatures2d.AKAZE_create()
+        else:
+            raise ImportError("当前 OpenCV 版本未包含 AKAZE，请安装 `opencv-contrib-python`。")
         kpts, desc = akaze.detectAndCompute(gray, None)
         kpts, desc = _limit_cv_features(kpts, desc, max_keypoints)
         pts, scores = _cv_kpts_to_array(kpts)
@@ -110,7 +115,12 @@ class BRISKExtractor(BaseExtractor):
 
     def extract(self, image_rgb: np.ndarray, max_keypoints: int = 1000) -> FeatureResult:
         gray = _to_gray(image_rgb)
-        brisk = cv2.BRISK_create()
+        if hasattr(cv2, "BRISK_create"):
+            brisk = cv2.BRISK_create()
+        elif hasattr(cv2, "xfeatures2d") and hasattr(cv2.xfeatures2d, "BRISK_create"):
+            brisk = cv2.xfeatures2d.BRISK_create()
+        else:
+            raise ImportError("当前 OpenCV 版本未包含 BRISK，请安装 `opencv-contrib-python`。")
         kpts, desc = brisk.detectAndCompute(gray, None)
         kpts, desc = _limit_cv_features(kpts, desc, max_keypoints)
         pts, scores = _cv_kpts_to_array(kpts)

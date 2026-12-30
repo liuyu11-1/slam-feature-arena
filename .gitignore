@@ -9,5 +9,11 @@ Thumbs.db
 *.pt
 *.pth
 *.onnx
+datasets/
+benchmarks/samples/
+benchmarks/real_lunar_samples/
+benchmarks/results/
+benchmarks/results_real_apollo/
+
 run_local/
 *.om

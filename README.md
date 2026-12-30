@@ -44,6 +44,7 @@
 | 深度学习 | **ALIKED** | 高重复率轻量深度特征 + LightGlue |
 | 深度学习 | **DISK** | 强化学习局部特征 + LightGlue |
 | 深度学习 | **XFeat** | CVPR 2024 端侧极速深度特征 |
+| 深度学习 | **RaCo** | ETH CVG 轻量级可排序关键点 + ALIKED 描述子（支持 LightGlue / LK） |
 
 ### 特征匹配器 (Matchers)
 | 类别 | 算法 | 兼容特征 |
